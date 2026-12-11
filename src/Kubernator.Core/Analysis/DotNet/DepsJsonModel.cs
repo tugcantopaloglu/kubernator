@@ -6,6 +6,7 @@ internal sealed record DepsJsonModel
     public string? RuntimeIdentifier { get; init; }
     public IReadOnlyList<DepsLibrary> Libraries { get; init; } = [];
     public IReadOnlyList<string> NativeFiles { get; init; } = [];
+    public IReadOnlyList<string> AppLocalManagedFiles { get; init; } = [];
 }
 
 internal sealed record DepsLibrary

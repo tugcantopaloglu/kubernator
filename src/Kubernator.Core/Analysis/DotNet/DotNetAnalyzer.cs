@@ -60,6 +60,11 @@ public sealed class DotNetAnalyzer : IAppAnalyzer
             depsModel = new DepsJsonModel();
         }
 
+        if (layout.HasMainAssembly && runtimeConfig?.Frameworks.Count > 0)
+        {
+            RequireAppLocalManagedFiles(layout.RootPath, depsModel.AppLocalManagedFiles);
+        }
+
         AssemblyMetadata? assembly = null;
         if (layout.HasMainAssembly)
         {
@@ -247,6 +252,22 @@ public sealed class DotNetAnalyzer : IAppAnalyzer
             Warnings = [.. detection.Warnings, "source-only analysis; publish required for full report"],
             DetectionConfidence = detection.Confidence
         };
+    }
+
+    private static void RequireAppLocalManagedFiles(string root, IReadOnlyList<string> files)
+    {
+        var missing = files.Where(file => !File.Exists(Path.Combine(root, file)))
+            .OrderBy(file => file, StringComparer.Ordinal)
+            .ToArray();
+        if (missing.Length == 0)
+        {
+            return;
+        }
+
+        var listed = string.Join(", ", missing.Take(10));
+        var remaining = missing.Length > 10 ? $" and {missing.Length - 10} more" : string.Empty;
+        throw new InvalidOperationException(
+            $"Required runtime assemblies are missing from the .NET publish directory ({listed}{remaining}). Run dotnet publish with the dependencies available, select a complete publish directory, or use an existing runnable image.");
     }
 
     private static PublishMode DeterminePublishMode(

@@ -176,10 +176,15 @@ internal sealed class DeployCommand : AsyncCommand<DeployCommand.Settings>
         AnsiConsole.WriteLine();
         if (result.Ok)
         {
-            AnsiConsole.MarkupLine($"[green]deploy ok[/]  {result.AppliedResources.Count} line(s)");
+            var status = result.DryRun ? "server dry run passed" : "manifests applied";
+            AnsiConsole.MarkupLine($"[green]{status}[/]  {result.AppliedResources.Count} line(s)");
             foreach (var line in result.AppliedResources.Take(20))
             {
                 AnsiConsole.WriteLine(line);
+            }
+            if (!result.DryRun)
+            {
+                AnsiConsole.WriteLine("Check rollout readiness and exercise an application endpoint to verify runtime dependencies.");
             }
             return 0;
         }

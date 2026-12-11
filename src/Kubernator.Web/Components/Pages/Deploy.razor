@@ -145,7 +145,7 @@
             }
             else if (result is { Ok: true })
             {
-                <span class="pill ok"><span class="dot"></span>applied</span>
+                <span class="pill ok"><span class="dot"></span>@(result.DryRun ? "dry run passed" : "manifests applied")</span>
             }
             else if (result is not null)
             {
@@ -174,11 +174,15 @@
                 <div class="fact-label">mode</div>
                 <div class="fact-value">
                     @if (result.DryRun) { <span class="pill warn"><span class="dot"></span>dry run</span> }
-                    else { <span class="pill ok"><span class="dot"></span>applied</span> }
+                    else { <span class="pill"><span class="dot"></span>apply</span> }
                 </div>
             </div>
         </div>
 
+        @if (result is { Ok: true, DryRun: false })
+        {
+            <p class="workflow-note">Check rollout readiness and exercise an application endpoint to verify runtime dependencies.</p>
+        }
         @if (result.AppliedResources.Count > 0)
         {
             <div class="section-head" style="margin-top:var(--s-5)"><h2>resources</h2></div>

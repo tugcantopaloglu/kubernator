@@ -119,7 +119,16 @@ kubernator existing-image orders:1.0
 kubernator existing-image orders:1.0 -o ./out/orders --port 8080
 ```
 
-A source-only delivery with required binaries missing needs either those dependencies or a complete runnable artifact from the application owner.
+For a local kind cluster named `dev`, preload the image, apply the generated manifests, and wait for the workload:
+
+```sh
+kind load docker-image orders:1.0 --name dev
+kubernator deploy --manifests-dir ./out/orders/kubernetes --context kind-dev
+kubectl --context kind-dev -n default rollout status deployment/orders --timeout=2m
+kubectl --context kind-dev -n default port-forward service/orders 18080:8080
+```
+
+With the port forward running, request an endpoint on `http://127.0.0.1:18080` that uses the dependency and check its response. The generated single-port readiness probe checks TCP connectivity. A source-only delivery with required binaries missing needs either those dependencies or a complete runnable artifact from the application owner.
 
 ## Commands
 

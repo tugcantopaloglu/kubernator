@@ -4,6 +4,8 @@ namespace Kubernator.Core.Analysis.DotNet;
 
 internal static class DepsJsonReader
 {
+    private static readonly char[] InvalidFileNameChars = Path.GetInvalidFileNameChars();
+
     public static DepsJsonModel Read(string path)
     {
         using var stream = File.OpenRead(path);
@@ -43,6 +45,7 @@ internal static class DepsJsonReader
         }
 
         var natives = new List<string>();
+        var appLocalManaged = new List<string>();
         if (root.TryGetProperty("targets", out var targets) && targets.ValueKind == JsonValueKind.Object)
         {
             foreach (var target in targets.EnumerateObject())
@@ -56,6 +59,10 @@ internal static class DepsJsonReader
                     if (lib.Value.ValueKind != JsonValueKind.Object)
                     {
                         continue;
+                    }
+                    if (string.Equals(target.Name, runtimeTarget, StringComparison.Ordinal))
+                    {
+                        AddAppLocalManagedFiles(lib, libs, appLocalManaged);
                     }
                     if (lib.Value.TryGetProperty("runtimeTargets", out var rtTargets) &&
                         rtTargets.ValueKind == JsonValueKind.Object)
@@ -87,8 +94,55 @@ internal static class DepsJsonReader
             RuntimeTargetName = runtimeTarget,
             RuntimeIdentifier = rid,
             Libraries = libraries,
-            NativeFiles = natives.Distinct(StringComparer.Ordinal).ToArray()
+            NativeFiles = natives.Distinct(StringComparer.Ordinal).ToArray(),
+            AppLocalManagedFiles = appLocalManaged.Distinct(StringComparer.Ordinal).ToArray()
         };
+    }
+
+    private static void AddAppLocalManagedFiles(JsonProperty library, JsonElement libraries, List<string> files)
+    {
+        if (!library.Value.TryGetProperty("runtime", out var runtime) || runtime.ValueKind != JsonValueKind.Object ||
+            libraries.ValueKind != JsonValueKind.Object || !libraries.TryGetProperty(library.Name, out var metadata) ||
+            metadata.ValueKind != JsonValueKind.Object ||
+            !metadata.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String ||
+            type.GetString() is not ("project" or "reference" or "package") ||
+            metadata.TryGetProperty("runtimeStoreManifestName", out _) || HasRidSpecificManagedFiles(library.Value))
+        {
+            return;
+        }
+
+        foreach (var asset in runtime.EnumerateObject())
+        {
+            if (!asset.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
+                asset.Value.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var assetPath = asset.Name.Replace('\\', '/');
+            var localPath = asset.Value.TryGetProperty("localPath", out var local) && local.ValueKind == JsonValueKind.String
+                ? local.GetString()
+                : null;
+            var relativePath = string.IsNullOrEmpty(localPath)
+                ? assetPath[(assetPath.LastIndexOf('/') + 1)..]
+                : localPath.Replace('\\', '/');
+
+            if (relativePath.Split('/').All(part => part.Length > 0 && part is not ("." or "..") &&
+                part.IndexOfAny(InvalidFileNameChars) < 0 && !part.Contains(':', StringComparison.Ordinal) &&
+                !part.EndsWith('.') && !part.EndsWith(' ') &&
+                !part.Any(char.IsControl)))
+            {
+                files.Add(relativePath);
+            }
+        }
+    }
+
+    private static bool HasRidSpecificManagedFiles(JsonElement library)
+    {
+        return library.TryGetProperty("runtimeTargets", out var targets) && targets.ValueKind == JsonValueKind.Object &&
+            targets.EnumerateObject().Any(asset => asset.Value.ValueKind == JsonValueKind.Object &&
+                asset.Value.TryGetProperty("assetType", out var type) && type.ValueKind == JsonValueKind.String &&
+                type.GetString() == "runtime");
     }
 
     private static string? ExtractRid(string? runtimeTargetName)
