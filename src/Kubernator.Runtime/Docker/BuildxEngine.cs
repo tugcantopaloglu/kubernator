@@ -44,8 +44,7 @@ public sealed class BuildxEngine : IContainerEngine
 
     public async IAsyncEnumerable<string> BuildAsync(BuildContext context, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var platform = context.Platforms.Count > 0 ? context.Platforms[0] : null;
-        if (platform is null)
+        if (context.Platforms.Count == 0)
         {
             await foreach (var line in inner.BuildAsync(context, ct))
             {
@@ -54,7 +53,7 @@ public sealed class BuildxEngine : IContainerEngine
             yield break;
         }
 
-        var args = BuildArgs(context, platform);
+        var args = BuildArgs(context);
         await foreach (var line in StreamProcessAsync("docker", args, context.ContextDirectory, ct))
         {
             yield return line;
@@ -74,7 +73,7 @@ public sealed class BuildxEngine : IContainerEngine
         }
     }
 
-    private static List<string> BuildArgs(BuildContext context, string platform)
+    private static List<string> BuildArgs(BuildContext context)
     {
         var dockerfileRelative = Path.GetRelativePath(context.ContextDirectory, context.DockerfilePath)
             .Replace('\\', '/');
@@ -82,7 +81,7 @@ public sealed class BuildxEngine : IContainerEngine
         var args = new List<string>
         {
             "buildx", "build",
-            "--platform", platform,
+            "--platform", string.Join(',', context.Platforms),
             "-f", dockerfileRelative,
             "-t", $"{context.ImageName}:{context.ImageTag}",
             "--pull",

@@ -3,40 +3,34 @@
 <PageTitle>guide · kubernator</PageTitle>
 
 <div class="page-header">
-    <h1><span class="crumb">tool</span>guide</h1>
-    <p class="subtitle">end-to-end walk-through: from a published .NET / Node / Python / Java / Go output to a signed, deployed workload.</p>
+    <h1>Operator guide</h1>
+    <p class="subtitle">Prepare a published application, build its container image, and deliver it to Kubernetes.</p>
 </div>
 
 <div class="section">
     <div class="section-head"><h2>0. prepare</h2></div>
-    <p>kubernator does not build your source. it works on a <em>published</em> output directory:</p>
+    <p>Select the runnable output for your application. For .NET, run the publish command from the project directory.</p>
     <ul class="file-list">
-        <li><span class="path">.NET</span><code>dotnet publish -c Release -o ./publish</code></li>
+        <li><span class="path">.NET</span><code>@Build.PublishCommand</code></li>
         <li><span class="path">Node</span><code>npm run build</code> + a <code>package.json</code> with <code>start</code></li>
         <li><span class="path">Python</span> a directory containing <code>requirements.txt</code> / <code>pyproject.toml</code> + entrypoint</li>
         <li><span class="path">Java</span> the <code>target/</code> or <code>build/libs/</code> with the runnable jar</li>
         <li><span class="path">Go</span> a directory with the compiled binary (or one main package)</li>
         <li><span class="path">Static</span> a directory with <code>index.html</code></li>
     </ul>
-    <p class="muted">all kubernator paths refer to the file system <strong>on this server</strong> — there is no upload step.</p>
+    <p class="muted">All paths refer to folders <strong>on the machine running Kubernator</strong>.</p>
+    <p>If a source project requires unavailable dependencies, select a complete publish folder from a trusted build or <a href="/existing-image">use an existing image</a>. Load an offline archive with <code>docker load -i application.tar</code> or <code>podman load -i application.tar</code>. Generate manifests for the named image and preload it onto the eligible cluster nodes.</p>
 </div>
 
 <div class="section">
     <div class="section-head"><h2>1. analyze</h2></div>
-    <p>open <a href="analyze">/analyze</a>, paste the path to your publish dir.</p>
-    <p>kubernator detects the runtime, framework, ports, ICU/tzdata needs, and warns about anything missing.
-    nothing is generated yet — this is a read-only audit.</p>
+    <p>Open <a href="/analyze">Analyze application</a> and enter your application folder. Review the detected runtime, ports, and dependencies, then choose <strong>Continue to build</strong> to carry the folder into Build.</p>
 </div>
 
 <div class="section">
     <div class="section-head"><h2>2. build</h2></div>
-    <p>at <a href="build">/build</a>:</p>
-    <ul>
-        <li>set <code>image name</code> + <code>tag</code> (or leave auto)</li>
-        <li>tick <code>generate only</code> if you want the Dockerfile and manifests but no container build</li>
-    </ul>
-    <p>the page calls Docker / Podman over the engine adapter, copies your publish dir into a staging context, and runs the build. base image is chosen from a small allow-list (chiseled / chainguard / distroless / k8s.io) — no random registries.</p>
-    <p>output lands at <code>&lt;path&gt;/.kubernator/</code>: <code>Dockerfile</code>, <code>.dockerignore</code>, <code>kubernetes/*.yaml</code>.</p>
+    <p>In <a href="/build">Build</a>, select <strong>Build image and generate files</strong> to create a local image with Docker or Podman. Choose <strong>Generate files only</strong> to write the Dockerfile, ignore file, and Kubernetes manifests without running an engine.</p>
+    <p>Use <strong>Advanced options</strong> to specify the image name, tag, or a separate output folder. The default output folder is <code>&lt;path&gt;/.kubernator</code>.</p>
 </div>
 
 <div class="section">

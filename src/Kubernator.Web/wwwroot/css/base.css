@@ -9,7 +9,7 @@ html, body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-14);
   line-height: var(--lh-body);
   -webkit-font-smoothing: antialiased;
@@ -17,6 +17,7 @@ html, body {
   text-rendering: optimizeLegibility;
 }
 
+html { font-size: 100%; }
 body { min-height: 100dvh; }
 
 img, svg { display: block; max-width: 100%; }
@@ -50,7 +51,7 @@ a:hover { color: var(--accent-2); text-decoration: underline; text-underline-off
 /* headings */
 h1, h2, h3, h4 {
   margin: 0;
-  font-weight: 500;
+  font-weight: 610;
   letter-spacing: var(--ls-tight);
   color: var(--text);
 }

@@ -1,140 +1,162 @@
 @page "/build"
 @rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@using System.Security.Cryptography
+@inject ProtectedSessionStorage Session
 @inject BuildPipeline Pipeline
 @inject IContainerEngineProvider EngineProvider
 
-<PageTitle>build · kubernator</PageTitle>
+<PageTitle>Build application · Kubernator</PageTitle>
 
-<div class="page-header">
-    <h1><span class="crumb">package &amp; ship</span>build</h1>
-    <p class="subtitle">generate Dockerfile + manifests and build the container image via Docker / Podman.</p>
-</div>
-
-@if (engineStatus is not null)
-{
-    <div class="banner @(engineOk ? "info" : "err")">
-        <svg class="ico" width="16" height="16"><use href="#@(engineOk ? "i-info" : "i-x")" /></svg>
-        <div class="banner-body"><span class="label">engine</span>@engineStatus</div>
+<header class="page-header">
+    <h1>Build application</h1>
+    <p class="subtitle">Generate a Dockerfile and Kubernetes manifests, then build an image with Docker or Podman.</p>
+    <div class="workflow-actions">
+        <span class="workflow-note">Already have a local Linux image?</span>
+        <GlassLink Href="/existing-image" Label="Use existing image" />
     </div>
-}
+</header>
 
 <EditForm Model="@form" OnValidSubmit="@HandleSubmit" class="form">
-
-    <div class="section-head"><h2>source</h2></div>
-    <div class="form-grid">
-        <div class="form-row span-2">
-            <label for="bd-path">path<span class="opt">  publish dir, absolute</span></label>
-            <InputText id="bd-path" @bind-Value="form.Path" placeholder="C:/path/to/publish" />
-            <span class="hint">on the server. no file picker — this is a local tool.</span>
+    <fieldset class="workflow-inputs" disabled="@(busy || !RendererInfo.IsInteractive)" aria-label="Application and output">
+        <div class="form-grid">
+            <div class="form-row span-2">
+                <label for="bd-path">Application folder</label>
+                <input id="bd-path" type="text" @bind="form.Path" @bind:event="oninput" @bind:after="SourceChanged"
+                       placeholder="@SourcePlaceholder" required disabled="@restoringSource" spellcheck="false" aria-describedby="bd-path-help" />
+                <span id="bd-path-help" class="hint" role="status">@(sourceHint ?? "Use a folder on the machine running Kubernator. For .NET, choose the published output.")</span>
+            </div>
+            <div class="form-row span-2">
+                <label for="bd-mode">Output</label>
+                <InputSelect id="bd-mode" @bind-Value="form.NoBuild" @bind-Value:after="ModeChanged" aria-describedby="bd-mode-help">
+                    <option value="false" disabled="@(!checkingEngine && engineName is null)">Build image and generate files</option>
+                    <option value="true">Generate files only</option>
+                </InputSelect>
+                <span id="bd-mode-help" class="hint">
+                    @if (string.IsNullOrWhiteSpace(form.OutputDirectory))
+                    {
+                        <span>Writes to <code>.kubernator</code> inside the application folder.</span>
+                    }
+                    else
+                    {
+                        <span>Writes to <code>@form.OutputDirectory</code>.</span>
+                    }
+                    Existing generated files are replaced.
+                </span>
+            </div>
         </div>
-        <div class="form-row span-2">
-            <label for="bd-out">output directory<span class="opt">  optional</span></label>
-            <InputText id="bd-out" @bind-Value="form.OutputDirectory" placeholder="(default: <path>/.kubernator)" />
+
+        <div class="banner @(engineError is null ? "info" : "")">
+            <svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-info" /></svg>
+            <div class="banner-body">
+                <div role="status">
+                    @if (checkingEngine)
+                    {
+                        <span>Checking the container engine…</span>
+                    }
+                    else if (engineName is not null)
+                    {
+                        <span class="label">Engine ready</span><span>@engineName</span>
+                    }
+                    else
+                    {
+                        <span class="label">Engine unavailable</span><span>You can generate files now. Start Docker or Podman to build an image.</span>
+                    }
+                </div>
+                @if (engineError is not null && !checkingEngine)
+                {
+                    <details><summary>Engine details</summary><p>@engineError</p></details>
+                    <button type="button" class="btn" @onclick="CheckEngineAsync">Check again</button>
+                }
+            </div>
         </div>
-    </div>
 
-    <div class="div-h"></div>
-
-    <div class="section-head"><h2>image</h2></div>
-    <div class="form-grid cols-3">
-        <div class="form-row span-2">
-            <label for="bd-name">name</label>
-            <InputText id="bd-name" @bind-Value="form.ImageName" placeholder="(auto from app name)" />
+        <details class="workflow-options">
+            <summary>Advanced options</summary>
+            <div class="form-grid">
+                <div class="form-row span-2">
+                    <label for="bd-out">Output folder</label>
+                    <InputText id="bd-out" @bind-Value="form.OutputDirectory" placeholder="Default to the .kubernator folder" spellcheck="false" />
+                </div>
+                <div class="form-row">
+                    <label for="bd-name">Image name</label>
+                    <InputText id="bd-name" @bind-Value="form.ImageName" placeholder="Use application name" spellcheck="false" />
+                </div>
+                <div class="form-row">
+                    <label for="bd-tag">Image tag</label>
+                    <InputText id="bd-tag" @bind-Value="form.ImageTag" placeholder="Choose automatically" spellcheck="false" />
+                </div>
+                @if (!form.NoBuild)
+                {
+                    <div class="form-row span-2">
+                        <label for="bd-plat">Target platforms</label>
+                        <InputText id="bd-plat" @bind-Value="form.Platforms" placeholder="linux/amd64,linux/arm64" aria-describedby="bd-plat-help" spellcheck="false" />
+                        <span class="hint" id="bd-plat-help">Leave blank for the engine default. Specifying platforms requires Docker Buildx.</span>
+                    </div>
+                }
+            </div>
+        </details>
+        <div class="workflow-actions">
+            <GlassSubmit Label="@SubmitLabel" Disabled="@(busy || restoringSource || (!form.NoBuild && engineName is null))" />
         </div>
-        <div class="form-row">
-            <label for="bd-tag">tag</label>
-            <InputText id="bd-tag" @bind-Value="form.ImageTag" placeholder="(auto)" />
-        </div>
-    </div>
-
-    <div class="div-h"></div>
-
-    <div class="section-head"><h2>options</h2></div>
-    <div class="row wrap" style="gap:16px">
-        <label class="check"><InputCheckbox @bind-Value="form.NoBuild" /> generate only (skip container build)</label>
-    </div>
-    <div class="form-grid" style="margin-top:var(--s-3)">
-        <div class="form-row span-2">
-            <label for="bd-plat">platforms<span class="opt">  optional, comma-separated · requires Docker buildx</span></label>
-            <InputText id="bd-plat" @bind-Value="form.Platforms" placeholder="linux/amd64,linux/arm64" />
-        </div>
-    </div>
-
-    <div class="row" style="gap:8px; margin-top:var(--s-3)">
-        <button class="btn btn-primary" type="submit" disabled="@busy">
-            @if (busy) { <span class="spinner"></span> }
-            else { <svg class="ico" width="14" height="14"><use href="#i-package" /></svg> }
-            <span>@(busy ? "building…" : (form.NoBuild ? "generate" : "build"))</span>
-        </button>
-        <span class="spacer"></span>
-        <span class="muted" style="font-size:12px">runs the equivalent of <code>kubernator build &lt;path&gt;</code></span>
-    </div>
-
+    </fieldset>
     @if (error is not null)
     {
-        <div class="banner err">
-            <svg class="ico" width="16" height="16"><use href="#i-x" /></svg>
-            <div class="banner-body"><span class="label">error</span>@error</div>
+        <div class="banner err" role="alert">
+            <div class="banner-body"><span class="label">@(form.NoBuild ? "Generation failed" : "Build failed")</span>@error</div>
         </div>
     }
 </EditForm>
 
-@if (log.Count > 0)
-{
-    <div class="section">
-        <div class="section-head">
-            <h2>progress</h2>
-            @if (busy)
-            {
-                <span class="pill run"><span class="dot"></span>running</span>
-            }
-            else if (result is not null)
-            {
-                <span class="pill ok"><span class="dot"></span>done</span>
-            }
-            else if (error is not null)
-            {
-                <span class="pill fail"><span class="dot"></span>failed</span>
-            }
-            <span class="meta">@log.Count line(s)</span>
-        </div>
-        <div class="log" aria-live="polite">@string.Join('\n', log)</div>
-    </div>
-}
-
 @if (result is not null)
 {
-    <div class="section">
-        <div class="section-head"><h2>result</h2></div>
-        <div class="card-grid">
-            <div class="fact-card">
-                <div class="fact-label">output</div>
-                <div class="fact-value"><code>@result.OutputDirectory</code></div>
-                <div class="muted" style="font-size:var(--fs-11)">@result.GeneratedFileCount file(s) written</div>
-            </div>
-            @if (result.ImageReference is not null)
-            {
+    <section class="section" aria-labelledby="build-result">
+        <div class="section-head"><h2 id="build-result">@(result.ImageReference is null ? "Files generated" : "Image built")</h2></div>
+        <p class="workflow-note" role="status">@result.GeneratedFileCount files written to <code>@result.OutputDirectory</code></p>
+        @if (result.ImageReference is not null)
+        {
+            <div class="card-grid">
                 <div class="fact-card">
-                    <div class="fact-label">image</div>
+                    <div class="fact-label">Image</div>
                     <div class="fact-value"><code>@result.ImageReference</code></div>
                     @if (result.ImageSizeBytes is long size)
                     {
-                        <div class="muted" style="font-size:var(--fs-11)">@FormatSize(size)</div>
+                        <div class="hint">@FormatSize(size)</div>
                     }
                 </div>
-            }
-            @if (result.EngineName is not null)
-            {
                 <div class="fact-card">
-                    <div class="fact-label">engine</div>
-                    <div class="fact-value"><code>@result.EngineName @result.EngineVersion</code></div>
+                    <div class="fact-label">Built with</div>
+                    <div class="fact-value">@result.EngineName @result.EngineVersion</div>
                 </div>
+            </div>
+        }
+    </section>
+}
+
+@if (log.Count > 0)
+{
+    <section class="section" aria-labelledby="progress-heading">
+        <div class="section-head">
+            <h2 id="progress-heading">Activity log</h2>
+            <span class="pill @(busy ? "run" : error is null ? "ok" : "fail")">@(busy ? "Running" : error is null ? "Completed" : "Failed")</span>
+        </div>
+        <div class="log" role="log" aria-labelledby="progress-heading">
+            @foreach (var message in log)
+            {
+                <div>@message</div>
             }
         </div>
-    </div>
+    </section>
 }
 
 @code {
+    [SupplyParameterFromQuery(Name = "analysis")]
+    public string? AnalysisId { get; set; }
+
+    internal const string AnalyzedSourceKey = "kubernator.analyzed-source";
+    internal const string PublishCommand = "dotnet publish -c Release -o ./publish --no-self-contained -p:UseAppHost=false";
+    internal static string SourcePlaceholder => OperatingSystem.IsWindows() ? @"C:\apps\orders\publish" : "/srv/apps/orders/publish";
+
     private sealed class Form
     {
         public string Path { get; set; } = string.Empty;
@@ -146,56 +168,145 @@
     }
 
     private readonly Form form = new();
-    private BuildPipelineResult? result;
-    private string? error;
-    private string? engineStatus;
-    private bool engineOk;
-    private bool busy;
     private readonly List<string> log = new();
+    private BuildPipelineResult? result;
+    private string? sourceHint;
+    private string? restoredAnalysisId;
+    private string? error;
+    private string? engineName;
+    private string? engineError;
+    private bool checkingEngine = true;
+    private bool restoringSource;
+    private bool userSelectedOutput;
+    private bool busy;
+    private string SubmitLabel => form.NoBuild
+        ? busy ? "Generating files…" : "Generate files"
+        : busy ? "Building image…" : "Build image";
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        var restore = string.Equals(restoredAnalysisId, AnalysisId, StringComparison.Ordinal)
+            ? Task.CompletedTask
+            : RestoreSourceAsync(AnalysisId);
+        if (firstRender) await Task.WhenAll(restore, CheckEngineAsync());
+        else await restore;
+    }
+
+    private async Task RestoreSourceAsync(string? analysisId)
+    {
+        restoredAnalysisId = analysisId;
+        restoringSource = false;
+        form.Path = string.Empty;
+        SourceChanged();
+        if (analysisId is null)
+        {
+            StateHasChanged();
+            return;
+        }
+        sourceHint = "Enter the application folder, or analyze it again to carry the path into Build.";
+        if (!Guid.TryParseExact(analysisId, "N", out _))
+        {
+            StateHasChanged();
+            return;
+        }
+        restoringSource = true;
+        StateHasChanged();
+        try
+        {
+            var saved = await Session.GetAsync<string>(analysisId, AnalyzedSourceKey);
+            if (AnalysisId == analysisId && saved.Success && !string.IsNullOrWhiteSpace(saved.Value))
+            {
+                form.Path = saved.Value;
+                sourceHint = "Carried over from your analysis. You can edit this path.";
+            }
+        }
+        catch (Exception ex) when (ex is JSException or CryptographicException)
+        {
+            if (AnalysisId == analysisId)
+            {
+                sourceHint = "This analyzed folder is unavailable in this tab. Enter its path or run Analyze again.";
+            }
+        }
+        finally
+        {
+            if (AnalysisId == analysisId)
+            {
+                restoringSource = false;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task CheckEngineAsync()
+    {
+        checkingEngine = true;
+        StateHasChanged();
         try
         {
             var engine = await EngineProvider.ResolveAsync();
             var info = await engine.GetInfoAsync();
-            engineStatus = $"{info.Name} {info.Version} ({info.OperatingSystem}/{info.Architecture})";
-            engineOk = true;
+            engineName = $"{info.Name} {info.Version} ({info.OperatingSystem}/{info.Architecture})";
+            engineError = null;
+            if (!userSelectedOutput) form.NoBuild = false;
         }
         catch (Exception ex)
         {
-            engineStatus = $"unavailable — {ex.Message}";
-            engineOk = false;
+            engineName = null;
+            engineError = ex.Message;
+            form.NoBuild = true;
         }
+        finally
+        {
+            checkingEngine = false;
+            StateHasChanged();
+        }
+    }
+
+    private void SourceChanged()
+    {
+        sourceHint = null;
+        ResetResult();
+    }
+
+    private void ModeChanged()
+    {
+        userSelectedOutput = true;
+        ResetResult();
+    }
+
+    private void ResetResult()
+    {
+        error = null;
+        result = null;
+        log.Clear();
     }
 
     private async Task HandleSubmit()
     {
+        if (busy || restoringSource || (!form.NoBuild && engineName is null)) return;
+        ResetResult();
         if (string.IsNullOrWhiteSpace(form.Path))
         {
-            error = "path is required";
+            error = "Enter the path to your application folder.";
             return;
         }
-        error = null;
-        result = null;
         busy = true;
-        log.Clear();
-        IProgress<string> progress = new Progress<string>(msg =>
+        IProgress<string> progress = new Progress<string>(message =>
         {
-            log.Add($"{DateTimeOffset.UtcNow:HH:mm:ss}  {msg}");
-            InvokeAsync(StateHasChanged);
+            log.Add($"{DateTimeOffset.UtcNow:HH:mm:ss} UTC  {message}");
+            StateHasChanged();
         });
         try
         {
-            var platforms = string.IsNullOrWhiteSpace(form.Platforms)
+            var platforms = form.NoBuild || string.IsNullOrWhiteSpace(form.Platforms)
                 ? null
                 : form.Platforms.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             result = await Pipeline.RunAsync(new BuildPipelineRequest
             {
-                Path = form.Path,
-                OutputDirectory = string.IsNullOrWhiteSpace(form.OutputDirectory) ? null : form.OutputDirectory,
-                ImageName = form.ImageName,
-                ImageTag = form.ImageTag,
+                Path = form.Path.Trim(),
+                OutputDirectory = form.OutputDirectory?.Trim(),
+                ImageName = form.ImageName?.Trim(),
+                ImageTag = form.ImageTag?.Trim(),
                 NoBuild = form.NoBuild,
                 Platforms = platforms
             }, progress);
@@ -203,7 +314,6 @@
         catch (Exception ex)
         {
             error = ex.Message;
-            result = null;
         }
         finally
         {
@@ -213,9 +323,9 @@
 
     private static string FormatSize(long bytes)
     {
-        if (bytes >= 1024L * 1024 * 1024) return $"{bytes / 1024.0 / 1024 / 1024:F2} GB";
-        if (bytes >= 1024L * 1024) return $"{bytes / 1024.0 / 1024:F2} MB";
-        if (bytes >= 1024) return $"{bytes / 1024.0:F2} KB";
+        if (bytes >= 1024L * 1024 * 1024) return $"{bytes / 1024.0 / 1024 / 1024:F2} GiB";
+        if (bytes >= 1024L * 1024) return $"{bytes / 1024.0 / 1024:F2} MiB";
+        if (bytes >= 1024) return $"{bytes / 1024.0:F2} KiB";
         return $"{bytes} B";
     }
 }

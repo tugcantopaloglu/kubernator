@@ -109,7 +109,16 @@ public sealed class DockerEngine : IContainerEngine, IDisposable
                 Id = inspect.ID,
                 Tags = inspect.RepoTags is null ? [] : [.. inspect.RepoTags],
                 SizeBytes = inspect.Size,
-                CreatedAt = inspect.Created
+                CreatedAt = inspect.Created,
+                OperatingSystem = inspect.Os ?? string.Empty,
+                Architecture = inspect.Architecture ?? string.Empty,
+                ConfiguredUser = inspect.Config?.User ?? string.Empty,
+                HasStartupCommand = inspect.Config?.Entrypoint is { Count: > 0 } || inspect.Config?.Cmd is { Count: > 0 },
+                RepoDigests = inspect.RepoDigests is null ? [] : [.. inspect.RepoDigests],
+                TcpPorts = inspect.Config?.ExposedPorts?.Keys
+                    .Where(key => key.EndsWith("/tcp", StringComparison.OrdinalIgnoreCase))
+                    .Select(key => int.TryParse(key.AsSpan(0, key.Length - 4), out var port) ? port : 0)
+                    .Where(port => port is > 0 and <= 65535).Distinct().Order().ToArray() ?? []
             };
         }
         catch (DockerImageNotFoundException)
@@ -236,11 +245,14 @@ public sealed class DockerEngine : IContainerEngine, IDisposable
 
         public void Report(JSONMessage value)
         {
+            var error = value.Error?.Message ?? value.ErrorMessage;
+            if (!string.IsNullOrWhiteSpace(error))
+            {
+                throw new InvalidOperationException(error);
+            }
             var line = !string.IsNullOrEmpty(value.Stream)
                 ? value.Stream.TrimEnd('\r', '\n')
-                : !string.IsNullOrEmpty(value.Status)
-                    ? value.Status
-                    : value.ErrorMessage ?? string.Empty;
+                : value.Status ?? string.Empty;
             if (line.Length > 0)
             {
                 writer.TryWrite(line);

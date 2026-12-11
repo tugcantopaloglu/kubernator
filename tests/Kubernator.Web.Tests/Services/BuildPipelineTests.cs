@@ -148,7 +148,21 @@ public sealed class BuildPipelineTests : IDisposable
             OperatingSystem = "linux",
             Architecture = "amd64"
         }));
-        engine.BuildAsync(Arg.Any<BuildContext>(), Arg.Any<CancellationToken>()).Returns(Lines("step 1/3", "step 3/3 done"));
+        string? contextDirectory = null;
+        engine.BuildAsync(Arg.Any<BuildContext>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var context = call.Arg<BuildContext>();
+            contextDirectory = context.ContextDirectory;
+            context.ImageName.Should().Be("myapp");
+            context.ImageTag.Should().Be("latest");
+            context.Platforms.Should().BeEmpty();
+            File.Exists(context.DockerfilePath).Should().BeTrue();
+            File.Exists(Path.Combine(contextDirectory, ".dockerignore")).Should().BeTrue();
+            File.Exists(Path.Combine(contextDirectory, "Program.cs")).Should().BeTrue();
+            File.Exists(Path.Combine(contextDirectory, "sub", "nested.txt")).Should().BeTrue();
+            Directory.Exists(Path.Combine(contextDirectory, ".kubernator")).Should().BeFalse();
+            return Lines("step 1/3", "step 3/3 done");
+        });
         engine.GetImageAsync(plan.FullImageReference, Arg.Any<CancellationToken>()).Returns(Task.FromResult<ImageInfo?>(new ImageInfo
         {
             Id = "sha256:abc123",
@@ -168,28 +182,26 @@ public sealed class BuildPipelineTests : IDisposable
         result.EngineName.Should().Be("docker");
         result.EngineVersion.Should().Be("24.0.7");
 
-        var output = Path.Combine(sourceDir, ".kubernator");
-        var staging = Path.Combine(output, "build-context");
-        File.Exists(Path.Combine(staging, "Program.cs")).Should().BeTrue("source files should be copied into the build context");
-        File.Exists(Path.Combine(staging, "sub", "nested.txt")).Should().BeTrue("nested source files should be copied too");
-        File.Exists(Path.Combine(staging, "Dockerfile")).Should().BeTrue("the generated Dockerfile should be copied into the build context");
-        File.Exists(Path.Combine(staging, ".dockerignore")).Should().BeTrue();
-        Directory.Exists(Path.Combine(staging, ".kubernator")).Should().BeFalse(
-            "the output directory lives under the source path and must be excluded from its own build context, or copying would recurse into itself");
-
-        engine.Received(1).BuildAsync(
-            Arg.Is<BuildContext>(c =>
-                c.ContextDirectory == staging &&
-                c.DockerfilePath == Path.Combine(staging, "Dockerfile") &&
-                c.ImageName == "myapp" &&
-                c.ImageTag == "latest" &&
-                c.Platforms.Count == 0),
-            Arg.Any<CancellationToken>());
+        Directory.Exists(contextDirectory).Should().BeFalse();
 
         progress.Messages.Should().Contain("step 1/3");
         progress.Messages.Should().Contain("step 3/3 done");
         progress.Messages.Should().Contain("engine docker 24.0.7 (linux/amd64)");
         progress.Messages.Should().Contain($"building {plan.FullImageReference}");
+    }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("..")]
+    public async Task Overlapping_output_is_rejected_before_any_files_are_generated(string relative)
+    {
+        var app = SomeAppDescriptor(sourceDir);
+        analysis.AnalyzeAsync(sourceDir, Arg.Any<CancellationToken>()).Returns(Task.FromResult(app));
+        strategy.Plan(app, Arg.Any<StrategyOptions>()).Returns(SomePlan(app));
+        var request = new BuildPipelineRequest { Path = sourceDir, OutputDirectory = Path.Combine(sourceDir, relative), NoBuild = true };
+
+        await FluentActions.Awaiting(() => CreateSut().RunAsync(request)).Should().ThrowAsync<ArgumentException>();
+        await generation.DidNotReceiveWithAnyArgs().GenerateAsync(default!, default!);
     }
 
     [Fact]
@@ -224,7 +236,7 @@ public sealed class BuildPipelineTests : IDisposable
     }
 
     [Fact]
-    public async Task Custom_output_directory_outside_the_source_path_copies_the_whole_source_tree_unfiltered()
+    public async Task Missing_local_image_reports_failure_and_preserves_an_existing_output_context()
     {
         var app = SomeAppDescriptor(sourceDir);
         var plan = SomePlan(app);
@@ -248,12 +260,14 @@ public sealed class BuildPipelineTests : IDisposable
         var outsideOutput = Path.Combine(Path.GetTempPath(), $"buildpipeline-out-{Guid.NewGuid():N}");
         try
         {
+            var existing = Directory.CreateDirectory(Path.Combine(outsideOutput, "build-context"));
+            var sentinel = Path.Combine(existing.FullName, "existing.txt");
+            File.WriteAllText(sentinel, "keep");
             var sut = CreateSut();
-            var result = await sut.RunAsync(new BuildPipelineRequest { Path = sourceDir, OutputDirectory = outsideOutput, NoBuild = false });
+            var build = () => sut.RunAsync(new BuildPipelineRequest { Path = sourceDir, OutputDirectory = outsideOutput });
 
-            result.ImageSizeBytes.Should().BeNull("GetImageAsync returned null, e.g. the engine could not locate the built image");
-            var staging = Path.Combine(outsideOutput, "build-context");
-            File.Exists(Path.Combine(staging, "Program.cs")).Should().BeTrue();
+            await build.Should().ThrowAsync<InvalidOperationException>().WithMessage("*could not find the local image*");
+            File.ReadAllText(sentinel).Should().Be("keep");
         }
         finally
         {

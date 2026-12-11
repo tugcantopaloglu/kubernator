@@ -1,183 +1,37 @@
 @inject NavigationManager Nav
-@implements IDisposable
 
-<aside class="sidebar">
-
-    <div class="nav-group">
-        <ul class="nav-items">
-            <li>
-                <a class="nav-item @ActiveClass("")" href="">
-                    <svg class="ico" width="16" height="16"><use href="#i-home" /></svg><span>dashboard</span>
-                </a>
-            </li>
-        </ul>
+<aside class="sidebar" id="workspace-navigation">
+    <a class="brand" href="/">
+        <span class="brand-mark"><svg width="24" height="24" aria-hidden="true"><use href="#i-package" /></svg></span>
+        <span>Kubernator</span>
+    </a>
+    <nav class="nav-scroll" aria-label="Workspace">
+        <div class="rail-label">Workspace</div>
+        <a class="nav-item @(CurrentPath.Length == 0 ? "active" : null)" href="/" aria-current="@(CurrentPath.Length == 0 ? "page" : null)">
+            <svg width="17" height="17" aria-hidden="true"><use href="#i-home" /></svg>Overview
+        </a>
+        @foreach (var group in WorkspaceTools.Groups)
+        {
+            <details class="nav-group" open="@(group.Name == "Containerize" || group.Tools.Any(tool => tool.Path == CurrentPath))">
+                <summary>@group.Name <svg width="14" height="14" aria-hidden="true"><use href="#i-chevron" /></svg></summary>
+                <ul class="nav-items">
+                    @foreach (var tool in group.Tools)
+                    {
+                        var active = CurrentPath == tool.Path;
+                        <li><a class="nav-item @(active ? "active" : null)" href="/@tool.Path" aria-current="@(active ? "page" : null)">
+                            <svg width="17" height="17" aria-hidden="true"><use href="#i-@tool.Icon" /></svg>@tool.Label
+                        </a></li>
+                    }
+                </ul>
+            </details>
+        }
+    </nav>
+    <div class="rail-foot">
+        <svg width="16" height="16" aria-hidden="true"><use href="#i-helm" /></svg>
+        <span>Kubernator</span><code>v@(KubernatorVersion.Current)</code>
     </div>
-
-    <div class="nav-group">
-        <div class="nav-group-title">inspect</div>
-        <ul class="nav-items">
-            <li>
-                <a class="nav-item @ActiveClass("analyze")" href="analyze">
-                    <svg class="ico" width="16" height="16"><use href="#i-scope" /></svg><span>analyze</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("doctor")" href="doctor">
-                    <svg class="ico" width="16" height="16"><use href="#i-stetho" /></svg><span>doctor</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("vulndb")" href="vulndb">
-                    <svg class="ico" width="16" height="16"><use href="#i-database" /></svg><span>vulndb</span>
-                </a>
-            </li>
-        </ul>
-    </div>
-
-    <div class="nav-group">
-        <div class="nav-group-title">render</div>
-        <ul class="nav-items">
-            <li>
-                <a class="nav-item @ActiveClass("generate")" href="generate">
-                    <svg class="ico" width="16" height="16"><use href="#i-file" /></svg><span>generate</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("manifests")" href="manifests">
-                    <svg class="ico" width="16" height="16"><use href="#i-file" /></svg><span>manifests</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("helm")" href="helm">
-                    <svg class="ico" width="16" height="16"><use href="#i-helm" /></svg><span>helm</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("kustomize")" href="kustomize">
-                    <svg class="ico" width="16" height="16"><use href="#i-layers" /></svg><span>kustomize</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("gitops")" href="gitops">
-                    <svg class="ico" width="16" height="16"><use href="#i-git" /></svg><span>gitops</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("pipeline")" href="pipeline">
-                    <svg class="ico" width="16" height="16"><use href="#i-flow" /></svg><span>pipeline</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("tls-rotation")" href="tls-rotation">
-                    <svg class="ico" width="16" height="16"><use href="#i-cert" /></svg><span>tls rotation</span>
-                </a>
-            </li>
-        </ul>
-    </div>
-
-    <div class="nav-group">
-        <div class="nav-group-title">package &amp; ship</div>
-        <ul class="nav-items">
-            <li>
-                <a class="nav-item @ActiveClass("build")" href="build">
-                    <svg class="ico" width="16" height="16"><use href="#i-package" /></svg><span>build</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("bundle")" href="bundle">
-                    <svg class="ico" width="16" height="16"><use href="#i-package" /></svg><span>bundle</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("pull")" href="pull">
-                    <svg class="ico" width="16" height="16"><use href="#i-database" /></svg><span>pull images</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("cluster")" href="cluster">
-                    <svg class="ico" width="16" height="16"><use href="#i-layers" /></svg><span>cluster</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("rehost")" href="rehost">
-                    <svg class="ico" width="16" height="16"><use href="#i-arrow-r" /></svg><span>rehost</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("sign")" href="sign">
-                    <svg class="ico" width="16" height="16"><use href="#i-key" /></svg><span>sign</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("deploy")" href="deploy">
-                    <svg class="ico" width="16" height="16"><use href="#i-arrow-r" /></svg><span>deploy</span>
-                </a>
-            </li>
-        </ul>
-    </div>
-
-    <div class="nav-group">
-        <div class="nav-group-title">verify</div>
-        <ul class="nav-items">
-            <li>
-                <a class="nav-item @ActiveClass("verify")" href="verify">
-                    <svg class="ico" width="16" height="16"><use href="#i-shield" /></svg><span>verify bundle</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("scan")" href="scan">
-                    <svg class="ico" width="16" height="16"><use href="#i-bug" /></svg><span>scan</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("validate")" href="validate">
-                    <svg class="ico" width="16" height="16"><use href="#i-check2" /></svg><span>validate</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("monitor")" href="monitor">
-                    <svg class="ico" width="16" height="16"><use href="#i-stetho" /></svg><span>monitor</span>
-                </a>
-            </li>
-        </ul>
-    </div>
-
-    <div class="nav-group">
-        <div class="nav-group-title">tool</div>
-        <ul class="nav-items">
-            <li>
-                <a class="nav-item @ActiveClass("guide")" href="guide">
-                    <svg class="ico" width="16" height="16"><use href="#i-info" /></svg><span>guide</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("vault")" href="vault">
-                    <svg class="ico" width="16" height="16"><use href="#i-key" /></svg><span>vault</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("clusters")" href="clusters">
-                    <svg class="ico" width="16" height="16"><use href="#i-arrow-r" /></svg><span>clusters</span>
-                </a>
-            </li>
-            <li>
-                <a class="nav-item @ActiveClass("update")" href="update">
-                    <svg class="ico" width="16" height="16"><use href="#i-update" /></svg><span>update</span>
-                </a>
-            </li>
-        </ul>
-    </div>
-
 </aside>
 
 @code {
-    protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
-    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
-    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs _) => InvokeAsync(StateHasChanged);
-
-    private string ActiveClass(string segment)
-    {
-        var current = new Uri(Nav.Uri).AbsolutePath.Trim('/');
-        return string.Equals(current, segment, StringComparison.OrdinalIgnoreCase) ? "active" : string.Empty;
-    }
+    private string CurrentPath => new Uri(Nav.Uri).AbsolutePath.Trim('/').ToLowerInvariant();
 }

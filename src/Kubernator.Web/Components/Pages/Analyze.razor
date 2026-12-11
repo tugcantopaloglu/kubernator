@@ -1,87 +1,131 @@
 @page "/analyze"
 @rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
 @inject IAnalysisService Analysis
+@inject ProtectedSessionStorage Session
 
-<PageTitle>analyze · kubernator</PageTitle>
+<PageTitle>Analyze application · Kubernator</PageTitle>
 
-<div class="page-header">
-    <h1><span class="crumb">inspect</span>analyze</h1>
-    <p class="subtitle">detect runtime, framework, ports, and dependencies from a publish directory.</p>
-</div>
+<header class="page-header">
+    <h1>Analyze application</h1>
+    <p class="subtitle">Inspect the runtime, entry point and ports before packaging your application.</p>
+</header>
 
 <EditForm Model="@form" OnValidSubmit="@HandleSubmit" class="form">
     <div class="form-grid">
         <div class="form-row span-2">
-            <label for="path">path<span class="opt">  publish dir, absolute</span></label>
-            <InputText id="path" @bind-Value="form.Path" placeholder="C:/path/to/publish" />
+            <label for="path">Application folder</label>
+            <input id="path" type="text" @bind="form.Path" @bind:event="oninput" @bind:after="ResetResult"
+                   placeholder="@Build.SourcePlaceholder" required disabled="@(busy || !RendererInfo.IsInteractive)" aria-describedby="an-path-help" spellcheck="false" />
+            <span id="an-path-help" class="hint">Enter a folder on the machine running Kubernator. For .NET, choose the published output.</span>
         </div>
     </div>
 
-    <div class="row" style="gap:8px">
-        <button class="btn btn-primary" type="submit" disabled="@busy">
-            @if (busy)
-            {
-                <span class="spinner"></span>
-            }
-            else
-            {
-                <svg class="ico" width="14" height="14"><use href="#i-scope" /></svg>
-            }
-            <span>@(busy ? "analyzing…" : "analyze")</span>
-        </button>
+    <div class="workflow-actions">
+        <GlassSubmit Label="@(busy ? "Analyzing application…" : "Analyze application")" Disabled="@(busy || !RendererInfo.IsInteractive)" />
     </div>
-
     @if (error is not null)
     {
-        <div class="banner err">
-            <svg class="ico" width="16" height="16"><use href="#i-x" /></svg>
-            <div class="banner-body"><span class="label">error</span>@error</div>
+        <div class="banner err" role="alert">
+            <div class="banner-body"><span class="label">Analysis failed</span>@error</div>
+        </div>
+        <div class="workflow-actions">
+            <span class="workflow-note">If you already have a local Linux image, you can generate manifests from it.</span>
+            <GlassLink Href="/existing-image" Label="Use existing image" />
         </div>
     }
 </EditForm>
 
-@if (descriptor is not null)
+@if (descriptor is not null && RequiresPublish)
 {
-    <div class="section">
-        <div class="section-head"><h2>summary</h2></div>
-        <div class="card-grid">
-            <div class="fact-card">
-                <div class="fact-label">kind</div>
-                <div class="fact-value">@descriptor.Kind / @descriptor.Flavor</div>
-            </div>
-            <div class="fact-card">
-                <div class="fact-label">runtime</div>
-                <div class="fact-value">@descriptor.Runtime.Name @descriptor.Runtime.Version</div>
-                <div class="muted" style="font-size:var(--fs-11)">tfm: @(descriptor.Runtime.Tfm ?? "?") · rid: @(descriptor.Runtime.RuntimeIdentifier ?? "(framework-dependent)")</div>
-            </div>
-            <div class="fact-card">
-                <div class="fact-label">network</div>
-                <div class="fact-value">ports: @(descriptor.Network.Ports.Count == 0 ? "(none)" : string.Join(", ", descriptor.Network.Ports))</div>
-                <div class="muted" style="font-size:var(--fs-11)">http: @(descriptor.Network.ListensHttp ? "yes" : "no") · https: @(descriptor.Network.ListensHttps ? "yes" : "no")</div>
-            </div>
-            <div class="fact-card">
-                <div class="fact-label">dependencies</div>
-                <div class="fact-value">@descriptor.Dependencies.Managed.Count managed · @descriptor.Dependencies.Native.Count native</div>
-                <div class="muted" style="font-size:var(--fs-11)">requires icu: @(descriptor.Dependencies.RequiresIcu ? "yes" : "no")</div>
-            </div>
-        </div>
-    </div>
-
-    @if (descriptor.Warnings.Count > 0)
-    {
-        <div class="section">
-            <div class="section-head"><h2>warnings</h2></div>
-            <ul class="file-list">
-                @foreach (var w in descriptor.Warnings)
+    <section class="section" aria-labelledby="publish-heading">
+        <div class="section-head"><h2 id="publish-heading">Publish your .NET application</h2></div>
+        <p role="status">This folder has no published .NET entry point.</p>
+        @if (descriptor.Warnings.Count > 0)
+        {
+            <ul class="file-list workflow-findings" aria-label="Source project findings">
+                @foreach (var warning in descriptor.Warnings)
                 {
-                    <li>
-                        <svg class="ico" width="14" height="14"><use href="#i-warn" /></svg>
-                        <span class="path">@w</span>
-                    </li>
+                    <li><span class="path">@warning</span></li>
                 }
             </ul>
+        }
+        <p>Restore any missing references, then run this command from the application project folder. For a solution with several projects, select the one you want to deploy.</p>
+        <pre class="log"><code>@Build.PublishCommand</code></pre>
+        <p>Enter the resulting <code>publish</code> folder above and analyze it again. You can also use complete publish output from another build machine.</p>
+        <div class="workflow-actions">
+            <span class="workflow-note">Already built this application? Use its local Linux image to generate Kubernetes manifests.</span>
+            <GlassLink Href="/existing-image" Label="Use existing image" />
         </div>
-    }
+    </section>
+}
+else if (descriptor is not null)
+{
+    <section class="section" aria-labelledby="analysis-heading">
+        <div class="section-head"><h2 id="analysis-heading">Analysis results</h2></div>
+        <p class="workflow-note" role="status">Analyzed <code>@descriptor.SourcePath</code></p>
+        <div class="card-grid">
+            <div class="fact-card">
+                <div class="fact-label">Runtime</div>
+                <div class="fact-value">@descriptor.Runtime.Name @descriptor.Runtime.Version</div>
+                <div class="hint">@FlavorName(descriptor.Flavor)</div>
+                @if (descriptor.Runtime.Tfm is { } framework)
+                {
+                    <div class="hint">Target framework <code>@framework</code></div>
+                }
+                @if (descriptor.Runtime.RuntimeIdentifier is { } rid)
+                {
+                    <div class="hint">Runtime identifier <code>@rid</code></div>
+                }
+            </div>
+            <div class="fact-card">
+                <div class="fact-label">Entry point</div>
+                <div class="fact-value">
+                    @if (descriptor.EntryPoint is { StartupCommand: { } command } entry)
+                    {
+                        <code>@command @string.Join(" ", entry.Arguments)</code>
+                    }
+                    else
+                    {
+                        <span>Undetected</span>
+                    }
+                </div>
+            </div>
+            <div class="fact-card">
+                <div class="fact-label">Ports</div>
+                <div class="fact-value">@(descriptor.Network.Ports.Count > 0 ? string.Join(", ", descriptor.Network.Ports) : "None detected")</div>
+                @if (descriptor.Network.ListensHttp || descriptor.Network.ListensHttps)
+                {
+                    <div class="hint">@(descriptor.Network.ListensHttp && descriptor.Network.ListensHttps ? "HTTP and HTTPS" : descriptor.Network.ListensHttps ? "HTTPS" : "HTTP")</div>
+                }
+            </div>
+            <div class="fact-card">
+                <div class="fact-label">Dependencies</div>
+                <div class="fact-value">@descriptor.Dependencies.Managed.Count managed · @descriptor.Dependencies.Native.Count native</div>
+                @if (descriptor.Dependencies.RequiresIcu)
+                {
+                    <div class="hint">Requires ICU</div>
+                }
+            </div>
+        </div>
+        @if (descriptor.Warnings.Count > 0)
+        {
+            <div class="section-head"><h2>Analysis warnings</h2></div>
+            <ul class="file-list workflow-findings">
+                @foreach (var warning in descriptor.Warnings)
+                {
+                    <li><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-warn" /></svg><span class="path">@warning</span></li>
+                }
+            </ul>
+        }
+        <div class="workflow-actions">
+            <GlassLink Href="@buildHref" Label="Continue to build" />
+        </div>
+        @if (handoffUnavailable)
+        {
+            <p class="hint" role="status">Your browser could not save this folder. Copy the analyzed path into Build.</p>
+        }
+    </section>
 }
 
 @code {
@@ -92,21 +136,46 @@
 
     private readonly Form form = new();
     private AppDescriptor? descriptor;
+    private string buildHref = "/build";
     private string? error;
     private bool busy;
+    private bool handoffUnavailable;
+    private bool RequiresPublish => descriptor is { Kind: AppKind.DotNet, EntryPoint: null };
+
+    private void ResetResult()
+    {
+        descriptor = null;
+        error = null;
+        buildHref = "/build";
+        handoffUnavailable = false;
+    }
 
     private async Task HandleSubmit()
     {
+        if (busy) return;
+        ResetResult();
         if (string.IsNullOrWhiteSpace(form.Path))
         {
-            error = "path is required";
+            error = "Enter the path to your application folder.";
             return;
         }
-        error = null;
         busy = true;
         try
         {
-            descriptor = await Analysis.AnalyzeAsync(System.IO.Path.GetFullPath(form.Path));
+            descriptor = await Analysis.AnalyzeAsync(System.IO.Path.GetFullPath(form.Path.Trim()));
+            if (!RequiresPublish)
+            {
+                var requestId = Guid.NewGuid().ToString("N");
+                try
+                {
+                    await Session.SetAsync(requestId, Build.AnalyzedSourceKey, descriptor.SourcePath);
+                    buildHref = $"/build?analysis={requestId}";
+                }
+                catch (JSException)
+                {
+                    handoffUnavailable = true;
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -118,4 +187,27 @@
             busy = false;
         }
     }
+
+    private static string FlavorName(AppFlavor flavor) => flavor switch
+    {
+        AppFlavor.DotNetConsole => "Console application",
+        AppFlavor.DotNetWorker => "Worker service",
+        AppFlavor.DotNetAspNetCore => "ASP.NET Core",
+        AppFlavor.DotNetBlazorServer => "Blazor Server",
+        AppFlavor.DotNetBlazorWasm => "Blazor WebAssembly",
+        AppFlavor.DotNetGrpc => "gRPC service",
+        AppFlavor.NodeExpress => "Express",
+        AppFlavor.NodeNext => "Next.js",
+        AppFlavor.NodeNest => "NestJS",
+        AppFlavor.NodeFastify => "Fastify",
+        AppFlavor.PythonFlask => "Flask",
+        AppFlavor.PythonFastApi => "FastAPI",
+        AppFlavor.PythonDjango => "Django",
+        AppFlavor.JavaSpringBoot => "Spring Boot",
+        AppFlavor.JavaQuarkus => "Quarkus",
+        AppFlavor.GoBinary or AppFlavor.RustBinary => "Binary",
+        AppFlavor.StaticSpa => "Single-page application",
+        AppFlavor.StaticHtml => "Static HTML",
+        _ => string.Empty
+    };
 }

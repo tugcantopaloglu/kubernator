@@ -9,12 +9,12 @@
 
 <div class="auth-page">
     <div class="auth-card auth-card-wide">
-        <h1>save your TOTP secret</h1>
+        <h1>Connect your authenticator</h1>
         <p class="muted">add this secret to your authenticator app (Aegis, 1Password, Authy, Google Authenticator, etc.) and verify the code below before you sign in. <strong>this page only renders the secret and recovery codes once.</strong></p>
 
         @if (peeked is null && !verified)
         {
-            <div class="banner err">
+            <div class="banner err" role="alert">
                 <svg class="ico" width="16" height="16"><use href="#i-x" /></svg>
                 <div class="banner-body">
                     setup ticket missing, expired, or already consumed. start over from <a href="/auth/setup">/auth/setup</a> if the account file does not exist yet.
@@ -32,7 +32,7 @@
             <div style="margin-top:var(--s-4)">
                 <a class="btn btn-primary" href="/auth/login">
                     <svg class="ico" width="14" height="14"><use href="#i-shield" /></svg>
-                    <span>continue to sign in</span>
+                    <span>Continue to sign in</span>
                 </a>
             </div>
         }
@@ -76,20 +76,17 @@
                 <AntiforgeryToken />
                 <input type="hidden" name="ticket" value="@Ticket" />
                 <div class="form-row">
-                    <label for="verify-code">authenticator code</label>
+                    <label for="verify-code">Authenticator code</label>
                     <input id="verify-code" name="code" inputmode="numeric" pattern="[0-9 -]*" autocomplete="one-time-code" required maxlength="9" />
                 </div>
                 @if (!string.IsNullOrEmpty(ErrorMessage))
                 {
-                    <div class="banner err">
+                    <div class="banner err" role="alert">
                         <svg class="ico" width="16" height="16"><use href="#i-x" /></svg>
                         <div class="banner-body">@ErrorMessage</div>
                     </div>
                 }
-                <button class="btn btn-primary" type="submit">
-                    <svg class="ico" width="14" height="14"><use href="#i-check2" /></svg>
-                    <span>verify code</span>
-                </button>
+                <GlassSubmit Label="Verify code" />
             </form>
         }
     </div>

@@ -67,6 +67,7 @@ public static class KubernatorCoreServiceCollectionExtensions
         services.TryAddSingleton<IAnalysisService, AnalysisService>();
         services.TryAddSingleton<IStrategySelector, StrategySelector>();
         services.TryAddSingleton<IGenerationService, GenerationService>();
+        services.TryAddSingleton<LocalImageService>();
         services.TryAddSingleton<IBundleService, BundleService>();
         services.TryAddSingleton<IImageBundleService, ImageBundleService>();
         services.TryAddSingleton<IKeyVault>(_ => FileKeyVault.Default());

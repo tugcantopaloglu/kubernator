@@ -96,6 +96,31 @@ kubernator verify ./out/shop-1.0.0.kubpack --require-signature
 
 Running `kubernator` with no arguments launches the interactive `wizard`.
 
+### Use the web workspace
+
+From the repository root, start the local web server with the .NET 10 SDK.
+
+```sh
+dotnet run --project src/Kubernator.Web -- --bind 127.0.0.1:5050
+```
+
+Open [the local workspace](http://127.0.0.1:5050), create the administrator account, and save the recovery codes when you connect your authenticator. Choose **Analyze application** and enter a folder on the machine running Kubernator. For .NET, publish the application project first and select its publish output.
+
+Choose **Continue to build** to carry the analyzed folder into Build. **Build image and generate files** uses the local container engine. **Generate files only** works without an engine. Under **Advanced options**, you can choose a separate output folder to keep the publish directory untouched. The UI assets ship with the web project and run offline.
+
+### When a source build needs unavailable dependencies
+
+A complete publish folder from a trusted build machine can go directly into **Analyze application**. If you have a runnable Linux image, choose **Use existing image**. For an offline image archive, first load it into the local engine with `docker load -i application.tar` or `podman load -i application.tar`.
+
+Inspect the local image by its named tag or repository digest. Review the declared TCP ports and choose a new or empty output folder to generate Kubernetes manifests. The workload retains the image’s entry point and arguments. Supply the application’s runtime configuration on the target and preload the referenced image onto the eligible cluster nodes. The generated deployment uses `imagePullPolicy: Never`.
+
+```sh
+kubernator existing-image orders:1.0
+kubernator existing-image orders:1.0 -o ./out/orders --port 8080
+```
+
+A source-only delivery with required binaries missing needs either those dependencies or a complete runnable artifact from the application owner.
+
 ## Commands
 
 | Command      | Purpose                                                                                                               |
@@ -103,6 +128,7 @@ Running `kubernator` with no arguments launches the interactive `wizard`.
 | `analyze`    | Inspect a published output and report the detected runtime, framework, dependencies, and exposed ports.               |
 | `generate`   | Write a `Dockerfile`, `.dockerignore`, and Kubernetes manifests under `<path>/.kubernator/`.                          |
 | `build`      | Generate, then build the container image with Docker, Podman, or compatible.                                          |
+| `existing-image` | Inspect a local Linux image and optionally generate Kubernetes manifests for it.                                 |
 | `bundle`     | Build everything and pack it into an air-gapped `.kubpack` archive.                                                   |
 | `pull`       | Pull images from a registry and save them as transferable `.tar` files for offline use.                              |
 | `rehost`     | On an air-gapped host, load bundled images, retag under a private registry, push, and rewrite manifest image refs.    |

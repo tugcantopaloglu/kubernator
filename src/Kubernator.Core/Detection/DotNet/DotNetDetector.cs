@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Xml;
+using System.Xml.Linq;
 using Kubernator.Core.Abstractions;
 using Kubernator.Core.Models;
 using Microsoft.Extensions.Logging;
@@ -41,7 +43,10 @@ public sealed class DotNetDetector : IAppDetector
             return Task.FromResult(BuildPublishedResult(primary, layouts.Count, resolved, ct));
         }
 
-        var sourceResult = DetectSource(resolved);
+        var project = File.Exists(path) && string.Equals(Path.GetExtension(path), ".csproj", StringComparison.OrdinalIgnoreCase)
+            ? Path.GetFullPath(path)
+            : null;
+        var sourceResult = DetectSource(resolved, project);
         if (sourceResult.Confidence > 0)
         {
             return Task.FromResult(sourceResult);
@@ -174,10 +179,10 @@ public sealed class DotNetDetector : IAppDetector
         return AppFlavor.DotNetConsole;
     }
 
-    private static DetectionResult DetectSource(string root)
+    private static DetectionResult DetectSource(string root, string? project)
     {
-        var csproj = Directory.EnumerateFiles(root, "*.csproj", SearchOption.AllDirectories)
-            .FirstOrDefault();
+        var csproj = project ?? Directory.EnumerateFiles(root, "*.csproj", SearchOption.TopDirectoryOnly).FirstOrDefault()
+            ?? Directory.EnumerateFiles(root, "*.csproj", SearchOption.AllDirectories).FirstOrDefault();
         if (csproj is not null)
         {
             return new DetectionResult
@@ -187,7 +192,7 @@ public sealed class DotNetDetector : IAppDetector
                 Flavor = AppFlavor.Unknown,
                 Confidence = 0.55,
                 Signals = [$".csproj: {Path.GetRelativePath(root, csproj)}"],
-                Warnings = ["source tree detected; publish first for accurate analysis"]
+                Warnings = SourceWarnings(csproj)
             };
         }
 
@@ -206,5 +211,42 @@ public sealed class DotNetDetector : IAppDetector
         }
 
         return DetectionResult.None(root);
+    }
+
+    private static List<string> SourceWarnings(string project)
+    {
+        var warnings = new List<string> { "source tree detected; publish first for accurate analysis" };
+        try
+        {
+            using var reader = XmlReader.Create(project, new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null,
+                MaxCharactersInDocument = 4 * 1024 * 1024
+            });
+            var document = XDocument.Load(reader);
+            var projectDirectory = Path.GetDirectoryName(project)!;
+            var missing = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var hint in document.Descendants().Where(e => e.Name.LocalName == "HintPath" && e.Parent?.Name.LocalName == "Reference"))
+            {
+                if (hint.AncestorsAndSelf().Any(e => e.Attribute("Condition") is not null)) continue;
+                var relative = hint.Value.Trim().Replace('\\', '/');
+                if (!relative.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || relative.StartsWith('/') ||
+                    relative.Contains(':', StringComparison.Ordinal) || relative.IndexOfAny(['$', '@', '%', '*', '?']) >= 0)
+                {
+                    continue;
+                }
+                if (!File.Exists(Path.Combine(projectDirectory, relative))) missing.Add(Path.GetFileName(relative));
+            }
+            foreach (var file in missing.Take(20))
+            {
+                warnings.Add($"Project reference '{file}' is missing at its declared HintPath. Supply the assembly before publishing, or generate manifests from an existing application image.");
+            }
+        }
+        catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException)
+        {
+            warnings.Add("The project references could not be inspected.");
+        }
+        return warnings;
     }
 }

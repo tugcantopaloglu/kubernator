@@ -1,56 +1,50 @@
 @inherits LayoutComponentBase
-@using System.Reflection
 @using Microsoft.AspNetCore.Authentication
 @inject Microsoft.Extensions.Configuration.IConfiguration Config
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @inject IHttpContextAccessor HttpContextAccessor
 
+@inject NavigationManager Nav
+
 <IconSprite />
-
+<a class="skip-link" href="#main-content">Skip to content</a>
 <div class="app">
-
     <header class="topbar">
-        <div class="brand" aria-label="kubernator">
-            <span class="brand-mark" aria-hidden="true"></span>
-            <span class="brand-name">kubernator</span>
-            <span class="brand-version">v@AppVersion</span>
-        </div>
-
-        <span class="pill muted" title="kubernator state directory">
-            <svg class="ico" width="12" height="12"><use href="#i-folder" /></svg>~/.kubernator
-        </span>
-
-        <span class="spacer"></span>
-
-        <a href="doctor" class="pill ok" title="open doctor">
-            <span class="dot"></span>doctor
-        </a>
-        <span class="muted" style="font-size:var(--fs-12)">·</span>
-        <button class="theme-toggle" data-theme-toggle type="button" aria-label="toggle theme">
-            <svg class="ico" width="14" height="14" data-theme-icon-moon><use href="#i-moon" /></svg>
-            <svg class="ico" width="14" height="14" data-theme-icon-sun style="display:none"><use href="#i-sun" /></svg>
-            <span data-theme-label>dark</span>
+        <button class="icon-control nav-toggle" type="button" aria-controls="workspace-navigation" aria-expanded="false" aria-label="Open navigation" data-nav-toggle>
+            <svg width="20" height="20" aria-hidden="true"><use href="#i-menu" /></svg>
         </button>
-        <span class="muted" style="font-size:var(--fs-12)">·</span>
-        <AuthorizeView>
-            <Authorized>
-                <span class="pill muted" title="signed-in user">
-                    <svg class="ico" width="12" height="12"><use href="#i-shield" /></svg>@context.User.Identity?.Name
-                </span>
-                <form method="post" action="/api/auth/logout" style="display:inline">
-                    <input type="hidden" name="__RequestVerificationToken" value="@AntiforgeryToken" />
-                    <button class="theme-toggle" type="submit" title="sign out">
-                        <svg class="ico" width="14" height="14"><use href="#i-arrow-r" /></svg>
-                        <span>sign out</span>
-                    </button>
-                </form>
-            </Authorized>
-        </AuthorizeView>
+        <div class="breadcrumbs">
+            <a href="/">Workspace</a>
+            <svg width="13" height="13" aria-hidden="true"><use href="#i-chevron" /></svg>
+            <span>@(WorkspaceTools.Find(new Uri(Nav.Uri).AbsolutePath.Trim('/').ToLowerInvariant())?.Label ?? "Overview")</span>
+        </div>
+        <div class="top-actions">
+            <button class="icon-control" type="button" aria-label="Toggle color theme" title="Toggle color theme" data-theme-toggle>
+                <svg width="18" height="18" aria-hidden="true" data-theme-icon-moon><use href="#i-moon" /></svg>
+                <svg width="18" height="18" aria-hidden="true" data-theme-icon-sun><use href="#i-sun" /></svg>
+            </button>
+            <AuthorizeView>
+                <Authorized>
+                    <details class="account-menu">
+                        <summary role="button" aria-label="Account menu" title="@context.User.Identity?.Name">
+                            <svg width="17" height="17" aria-hidden="true"><use href="#i-user" /></svg>
+                        </summary>
+                        <div class="account-panel">
+                            <span>@context.User.Identity?.Name</span>
+                            <form method="post" action="/api/auth/logout">
+                                <input type="hidden" name="__RequestVerificationToken" value="@AntiforgeryToken" />
+                                <button type="submit">Sign out <svg width="15" height="15" aria-hidden="true"><use href="#i-arrow-r" /></svg></button>
+                            </form>
+                        </div>
+                    </details>
+                </Authorized>
+            </AuthorizeView>
+        </div>
     </header>
 
     <NavMenu />
 
-    <main class="content" data-session-expires="@SessionExpiresIso">
+    <main id="main-content" class="content" tabindex="-1" data-session-expires="@SessionExpiresIso">
         @{
             var bind = Config["bind"] ?? "127.0.0.1:5050";
             var token = Config["token"];
@@ -64,7 +58,7 @@
                 <svg class="ico" width="16" height="16"><use href="#i-warn" /></svg>
                 <div class="banner-body">
                     <span class="label">security</span>
-                    web ui is bound to <code>@bind</code> without <code>--token</code>. anyone reachable on this port can drive the tool.
+                    The web UI is listening on <code>@bind</code>. Access relies on the signed-in session. Configure <code>--token</code> for an additional access check.
                 </div>
             </div>
         }
@@ -80,26 +74,11 @@
 
         @Body
     </main>
-    <script src="js/session-timeout.js" defer></script>
 </div>
 
 @code {
-    private static readonly string AppVersion = ResolveVersion();
-
     private string? AntiforgeryToken { get; set; }
     private string? SessionExpiresIso { get; set; }
-
-    private static string ResolveVersion()
-    {
-        var asm = typeof(MainLayout).Assembly;
-        var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (!string.IsNullOrEmpty(info))
-        {
-            var plus = info.IndexOf('+', StringComparison.Ordinal);
-            return plus >= 0 ? info[..plus] : info;
-        }
-        return asm.GetName().Version?.ToString(3) ?? "0.0.0";
-    }
 
     protected override async Task OnInitializedAsync()
     {

@@ -1,0 +1,13 @@
+<span class="glass-control glass-link" data-size="@Size" style="@(Color is null ? null : $"--glass-link-color:{Color}")">
+    <kubernator-glass-link id="@mountId" data-permanent href="@Href" label="@Label" size="@Size"></kubernator-glass-link>
+    <a class="glass-control-native" href="@Href">@Label</a>
+</span>
+
+@code {
+    private readonly string mountId = $"glass-{Guid.NewGuid():N}";
+
+    [Parameter, EditorRequired] public required string Href { get; set; }
+    [Parameter, EditorRequired] public required string Label { get; set; }
+    [Parameter] public string Size { get; set; } = "md";
+    [Parameter] public string? Color { get; set; }
+}

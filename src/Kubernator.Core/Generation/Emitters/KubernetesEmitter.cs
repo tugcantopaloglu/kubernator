@@ -2,9 +2,20 @@ using Kubernator.Core.Strategy;
 
 namespace Kubernator.Core.Generation.Emitters;
 
+internal sealed record KubernetesWorkload(
+    string FullImageReference,
+    IReadOnlyList<int> ExposedPorts,
+    IReadOnlyDictionary<string, string> EnvironmentVariables,
+    SecurityHardening Security,
+    HealthProbe? Health,
+    string? LocalLinuxArchitecture = null);
+
 internal static class KubernetesEmitter
 {
-    public static string Deployment(BuildPlan plan, GenerationOptions options, string name, string ns)
+    public static string Deployment(BuildPlan plan, GenerationOptions options, string name, string ns) =>
+        Deployment(new KubernetesWorkload(plan.FullImageReference, plan.ExposedPorts, plan.EnvironmentVariables, plan.Security, plan.Health), options, name, ns);
+
+    public static string Deployment(KubernetesWorkload plan, GenerationOptions options, string name, string ns)
     {
         var w = new IndentedTextWriter();
         w.Line("apiVersion: apps/v1");
@@ -44,6 +55,14 @@ internal static class KubernetesEmitter
         w.Line("spec:");
         w.Indent();
         w.Line("automountServiceAccountToken: false");
+        if (plan.LocalLinuxArchitecture is { } architecture)
+        {
+            w.Line("nodeSelector:");
+            w.Indent();
+            w.Line("kubernetes.io/os: linux");
+            w.Line($"kubernetes.io/arch: {YamlValue.String(architecture)}");
+            w.Outdent();
+        }
         EmitPodSecurityContext(w, plan.Security);
         w.Line("containers:");
         w.Indent();
@@ -72,7 +91,7 @@ internal static class KubernetesEmitter
         return w.ToString();
     }
 
-    public static string Service(BuildPlan plan, string name, string ns)
+    public static string Service(IReadOnlyList<int> ports, string name, string ns)
     {
         var w = new IndentedTextWriter();
         w.Line("apiVersion: v1");
@@ -92,7 +111,7 @@ internal static class KubernetesEmitter
         w.Outdent();
         w.Line("ports:");
         w.Indent();
-        foreach (var port in plan.ExposedPorts)
+        foreach (var port in ports)
         {
             w.Line($"- name: port-{port}");
             w.Indent();
@@ -106,7 +125,7 @@ internal static class KubernetesEmitter
         return w.ToString();
     }
 
-    public static string NetworkPolicy(BuildPlan plan, string name, string ns)
+    public static string NetworkPolicy(IReadOnlyList<int> ports, string name, string ns)
     {
         var w = new IndentedTextWriter();
         w.Line("apiVersion: networking.k8s.io/v1");
@@ -146,13 +165,13 @@ internal static class KubernetesEmitter
                     - protocol: TCP
                       port: 53
               """);
-        if (plan.ExposedPorts.Count > 0)
+        if (ports.Count > 0)
         {
             w.Line("ingress:");
             w.Indent();
             w.Line("- ports:");
             w.Indent();
-            foreach (var port in plan.ExposedPorts)
+            foreach (var port in ports)
             {
                 w.Line("- protocol: TCP");
                 w.Indent();
@@ -191,12 +210,12 @@ internal static class KubernetesEmitter
         w.Outdent();
     }
 
-    private static void EmitContainer(IndentedTextWriter w, BuildPlan plan, GenerationOptions options, string name)
+    private static void EmitContainer(IndentedTextWriter w, KubernetesWorkload plan, GenerationOptions options, string name)
     {
         w.Line($"- name: {YamlValue.String(name)}");
         w.Indent();
         w.Line($"image: {YamlValue.String(plan.FullImageReference)}");
-        w.Line("imagePullPolicy: IfNotPresent");
+        w.Line(plan.LocalLinuxArchitecture is null ? "imagePullPolicy: IfNotPresent" : "imagePullPolicy: Never");
         EmitContainerSecurityContext(w, plan.Security);
         if (plan.ExposedPorts.Count > 0)
         {
@@ -238,11 +257,12 @@ internal static class KubernetesEmitter
         w.Line($"memory: {YamlValue.String(options.MemoryLimit ?? "512Mi")}");
         w.Outdent();
         w.Outdent();
-        if (plan.Health is { Kind: HealthProbeKind.HttpGet, Port: not null, HttpPath: not null })
+        if (plan.Health is { Port: not null } probe &&
+            (probe.Kind == HealthProbeKind.TcpSocket || probe is { Kind: HealthProbeKind.HttpGet, HttpPath: not null }))
         {
-            EmitHttpProbe(w, "livenessProbe", plan.Health, initialDelay: 15, period: 20, timeout: 3, failureThreshold: 3);
-            EmitHttpProbe(w, "readinessProbe", plan.Health, initialDelay: 5, period: 10, timeout: 2, failureThreshold: 3);
-            EmitHttpProbe(w, "startupProbe", plan.Health, initialDelay: 5, period: 5, timeout: 2, failureThreshold: 30);
+            EmitProbe(w, "livenessProbe", probe, initialDelay: 15, period: 20, timeout: 3, failureThreshold: 3);
+            EmitProbe(w, "readinessProbe", probe, initialDelay: 5, period: 10, timeout: 2, failureThreshold: 3);
+            EmitProbe(w, "startupProbe", probe, initialDelay: 5, period: 5, timeout: 2, failureThreshold: 30);
         }
         if (plan.Security.WritableMounts.Count > 0)
         {
@@ -282,7 +302,7 @@ internal static class KubernetesEmitter
         w.Outdent();
     }
 
-    private static void EmitHttpProbe(
+    private static void EmitProbe(
         IndentedTextWriter w,
         string name,
         HealthProbe probe,
@@ -293,9 +313,12 @@ internal static class KubernetesEmitter
     {
         w.Line($"{name}:");
         w.Indent();
-        w.Line("httpGet:");
+        w.Line(probe.Kind == HealthProbeKind.TcpSocket ? "tcpSocket:" : "httpGet:");
         w.Indent();
-        w.Line($"path: {YamlValue.String(probe.HttpPath!)}");
+        if (probe.Kind == HealthProbeKind.HttpGet)
+        {
+            w.Line($"path: {YamlValue.String(probe.HttpPath!)}");
+        }
         w.Line($"port: {probe.Port}");
         w.Outdent();
         w.Line($"initialDelaySeconds: {initialDelay}");

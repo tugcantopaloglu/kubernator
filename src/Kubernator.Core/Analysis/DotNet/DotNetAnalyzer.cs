@@ -254,6 +254,11 @@ public sealed class DotNetAnalyzer : IAppAnalyzer
         DepsJsonModel deps,
         RuntimeConfig? runtimeConfig)
     {
+        if (runtimeConfig?.Frameworks.Count > 0)
+        {
+            return PublishMode.FrameworkDependent;
+        }
+
         if (layout.AppHostPath is not null && deps.RuntimeIdentifier is not null)
         {
             if (!layout.HasMainAssembly)

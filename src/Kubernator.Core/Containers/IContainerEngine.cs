@@ -18,6 +18,12 @@ public sealed record ImageInfo
     public required IReadOnlyList<string> Tags { get; init; }
     public required long SizeBytes { get; init; }
     public required DateTimeOffset CreatedAt { get; init; }
+    public string OperatingSystem { get; init; } = string.Empty;
+    public string Architecture { get; init; } = string.Empty;
+    public string ConfiguredUser { get; init; } = string.Empty;
+    public bool HasStartupCommand { get; init; }
+    public IReadOnlyList<string> RepoDigests { get; init; } = [];
+    public IReadOnlyList<int> TcpPorts { get; init; } = [];
 }
 
 public sealed record EngineInfo

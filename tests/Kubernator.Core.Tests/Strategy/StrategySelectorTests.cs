@@ -23,7 +23,17 @@ public sealed class StrategySelectorTests
         plan.Security.DroppedCapabilities.Should().Contain("ALL");
         plan.ExposedPorts.Should().Contain(8080);
         plan.Health.Should().NotBeNull();
-        plan.Health!.Kind.Should().Be(HealthProbeKind.HttpGet);
+        plan.Health!.Kind.Should().Be(HealthProbeKind.TcpSocket);
+    }
+
+    [Fact]
+    public void Source_only_dotnet_application_requires_publishing_before_generation()
+    {
+        var app = SampleApp.AspNet() with { EntryPoint = null };
+
+        var plan = () => selector.Plan(app);
+
+        plan.Should().Throw<InvalidOperationException>().WithMessage("*dotnet publish*");
     }
 
     [Fact]

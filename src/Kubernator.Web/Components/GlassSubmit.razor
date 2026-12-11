@@ -1,0 +1,13 @@
+<span class="glass-control" data-size="@Size" style="@(Color is null ? null : $"--glass-link-color:{Color}")">
+    <kubernator-glass-submit id="@mountId" data-permanent label="@Label" size="@Size" disabled="@Disabled"></kubernator-glass-submit>
+    <button class="glass-control-native" type="submit" disabled="@Disabled">@Label</button>
+</span>
+
+@code {
+    private readonly string mountId = $"glass-{Guid.NewGuid():N}";
+
+    [Parameter, EditorRequired] public required string Label { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string Size { get; set; } = "md";
+    [Parameter] public string? Color { get; set; }
+}

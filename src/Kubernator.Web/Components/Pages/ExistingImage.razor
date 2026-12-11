@@ -1,0 +1,204 @@
+@page "/existing-image"
+@rendermode InteractiveServer
+@inject LocalImageService Images
+
+<PageTitle>Use existing image · Kubernator</PageTitle>
+
+<header class="page-header">
+    <h1>Use existing image</h1>
+    <p class="subtitle">Generate Kubernetes manifests from a Linux image already on your Docker or Podman engine. The image can be used as built, even when the source or its dependencies are unavailable.</p>
+</header>
+
+<EditForm Model="@form" OnValidSubmit="@InspectAsync" class="form">
+    <div class="form-grid">
+        <div class="form-row span-2">
+            <label for="ei-reference">Local image reference</label>
+            <input id="ei-reference" type="text" @bind="form.Reference" @bind:event="oninput" @bind:after="ReferenceChanged"
+                   required disabled="@InputsDisabled" placeholder="orders-api:1.0" spellcheck="false" aria-describedby="ei-reference-help" />
+            <span id="ei-reference-help" class="hint">Enter a repository and tag or a repository digest from the engine on the machine running Kubernator.</span>
+        </div>
+    </div>
+    <div class="workflow-actions">
+        <GlassSubmit Label="@(inspecting ? "Inspecting image…" : "Inspect image")" Disabled="@InputsDisabled" />
+    </div>
+    @if (inspectionError is not null)
+    {
+        <div class="banner err" role="alert">
+            <div class="banner-body">
+                <span class="label">Inspection failed</span>@inspectionError
+                <p>If you have an image archive, load it here with <code>docker load -i application.tar</code> or <code>podman load -i application.tar</code>, then inspect the loaded reference.</p>
+            </div>
+        </div>
+    }
+</EditForm>
+
+@if (inspected is not null)
+{
+    <section class="section" aria-labelledby="ei-inspection">
+        <div class="section-head"><h2 id="ei-inspection">Image details</h2></div>
+        <div class="card-grid">
+            <div class="fact-card" role="status">
+                <div class="fact-label">Inspected image</div>
+                <div class="fact-value"><code>@inspected.Reference</code></div>
+            </div>
+            <div class="fact-card">
+                <div class="fact-label">Platform</div>
+                <div class="fact-value">@inspected.OperatingSystem/@inspected.Architecture</div>
+            </div>
+            <div class="fact-card">
+                <div class="fact-label">Exposed TCP ports</div>
+                <div class="fact-value">@(inspected.TcpPorts.Count > 0 ? string.Join(", ", inspected.TcpPorts) : "None declared")</div>
+            </div>
+        </div>
+        @if (inspected.Warnings.Count > 0)
+        {
+            <ul class="file-list workflow-findings" aria-label="Image findings">
+                @foreach (var warning in inspected.Warnings)
+                {
+                    <li><span class="path">@warning</span></li>
+                }
+            </ul>
+        }
+    </section>
+    <section class="section" aria-labelledby="ei-manifests">
+        <div class="section-head"><h2 id="ei-manifests">Kubernetes manifests</h2></div>
+        <EditForm Model="@form" OnValidSubmit="@GenerateAsync" class="form">
+            <fieldset class="workflow-inputs" disabled="@InputsDisabled" aria-label="Manifest settings">
+                <div class="form-grid">
+                    <div class="form-row span-2">
+                        <label for="ei-output">Output folder</label>
+                        <input id="ei-output" type="text" @bind="form.OutputDirectory" @bind:event="oninput" @bind:after="SettingsChanged"
+                               required placeholder="@OutputPlaceholder" aria-describedby="ei-output-help" spellcheck="false" />
+                        <span id="ei-output-help" class="hint">Choose a new or empty folder on the Kubernator machine. Existing files are preserved.</span>
+                    </div>
+                    <div class="form-row span-2">
+                        <label for="ei-port">TCP port override <span class="opt">(optional)</span></label>
+                        <InputNumber id="ei-port" @bind-Value="form.Port" @bind-Value:after="SettingsChanged" min="1" max="65535" step="1" aria-describedby="ei-port-help" />
+                        <ValidationMessage For="@(() => form.Port)" />
+                        <span id="ei-port-help" class="hint">
+                            @if (inspected.TcpPorts.Count == 0)
+                            {
+                                <span>Leave blank for a background worker. For a network service, enter the port the application listens on.</span>
+                            }
+                            else
+                            {
+                                <span>Leave blank to use the image’s declared TCP ports. Enter one port to replace them.</span>
+                            }
+                        </span>
+                    </div>
+                </div>
+                <div class="workflow-actions">
+                    <GlassSubmit Label="@(generating ? "Generating manifests…" : "Generate manifests")" Disabled="@InputsDisabled" />
+                </div>
+            </fieldset>
+            @if (generationError is not null)
+            {
+                <div class="banner err" role="alert">
+                    <div class="banner-body"><span class="label">Generation failed</span>@generationError</div>
+                </div>
+            }
+        </EditForm>
+    </section>
+}
+
+@if (result is not null)
+{
+    <section class="section" aria-labelledby="ei-result">
+        <div class="section-head"><h2 id="ei-result">Manifests generated</h2></div>
+        <p class="workflow-note" role="status">@result.WrittenFiles.Count files written to <code>@result.OutputDirectory</code></p>
+        <ul class="file-list">
+            @foreach (var path in result.WrittenFiles)
+            {
+                <li><span class="path"><code>@DisplayPath(result.OutputDirectory, path)</code></span></li>
+            }
+        </ul>
+        <p class="workflow-note">The manifests set <code>imagePullPolicy: Never</code>. Load the exact image reference into the container runtime on each matching cluster node before deployment.</p>
+    </section>
+}
+
+@code {
+    private sealed class Form
+    {
+        public string Reference { get; set; } = string.Empty;
+        public string OutputDirectory { get; set; } = string.Empty;
+        public int? Port { get; set; }
+    }
+
+    private readonly Form form = new();
+    private LocalImageInspection? inspected;
+    private GenerationResult? result;
+    private string? inspectionError;
+    private string? generationError;
+    private bool inspecting;
+    private bool generating;
+    private bool InputsDisabled => inspecting || generating || !RendererInfo.IsInteractive;
+    private static string OutputPlaceholder => OperatingSystem.IsWindows() ? @"C:\deploy\orders" : "/srv/deploy/orders";
+
+    private void ReferenceChanged()
+    {
+        inspected = null;
+        inspectionError = null;
+        form.Port = null;
+        form.OutputDirectory = string.Empty;
+        SettingsChanged();
+    }
+
+    private void SettingsChanged()
+    {
+        result = null;
+        generationError = null;
+    }
+
+    private async Task InspectAsync()
+    {
+        if (InputsDisabled) return;
+        ReferenceChanged();
+        inspecting = true;
+        try
+        {
+            inspected = await Images.InspectAsync(form.Reference.Trim());
+        }
+        catch (Exception ex)
+        {
+            inspectionError = ex.Message;
+        }
+        finally
+        {
+            inspecting = false;
+        }
+    }
+
+    private async Task GenerateAsync()
+    {
+        if (InputsDisabled || inspected is null) return;
+        SettingsChanged();
+        var output = form.OutputDirectory.Trim();
+        if (output.Length == 0)
+        {
+            generationError = "Enter a path to a new or empty output folder.";
+            return;
+        }
+        if (form.Port is < 1 or > 65535)
+        {
+            generationError = "Enter a TCP port between 1 and 65535.";
+            return;
+        }
+
+        generating = true;
+        try
+        {
+            result = await Images.GenerateAsync(inspected.Reference, output, form.Port, expectedImageId: inspected.Id);
+        }
+        catch (Exception ex)
+        {
+            generationError = ex.Message;
+        }
+        finally
+        {
+            generating = false;
+        }
+    }
+
+    private static string DisplayPath(string outputDirectory, string path) =>
+        System.IO.Path.IsPathFullyQualified(path) ? System.IO.Path.GetRelativePath(outputDirectory, path) : path;
+}

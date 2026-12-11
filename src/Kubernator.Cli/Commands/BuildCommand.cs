@@ -74,6 +74,7 @@ internal sealed class BuildCommand : AsyncCommand<BuildCommand.Settings>
         });
 
         var output = settings.OutputDirectory ?? System.IO.Path.Combine(path, ".kubernator");
+        output = BuildStaging.ResolveOutput(descriptor.SourcePath, output);
         var options = new GenerationOptions { OutputDirectory = output };
 
         var result = await AnsiConsole.Status()
@@ -87,9 +88,6 @@ internal sealed class BuildCommand : AsyncCommand<BuildCommand.Settings>
             AnsiConsole.MarkupLine("[grey]--no-build set, skipping container build.[/]");
             return 0;
         }
-
-        var dockerfilePath = System.IO.Path.Combine(output, "Dockerfile");
-        var contextDir = path;
 
         IContainerEngine engine;
         try
@@ -105,25 +103,13 @@ internal sealed class BuildCommand : AsyncCommand<BuildCommand.Settings>
         var info = await engine.GetInfoAsync();
         AnsiConsole.MarkupLine($"[green]engine[/]   {info.Name} {info.Version} ({info.OperatingSystem}/{info.Architecture})");
 
-        var stagingDir = System.IO.Path.Combine(output, "build-context");
-        if (Directory.Exists(stagingDir))
-        {
-            Directory.Delete(stagingDir, recursive: true);
-        }
-        Directory.CreateDirectory(stagingDir);
-
-        await CopyDirectoryAsync(contextDir, stagingDir, excludeRoot: output);
-        File.Copy(dockerfilePath, System.IO.Path.Combine(stagingDir, "Dockerfile"), overwrite: true);
-        var dockerignoreSrc = System.IO.Path.Combine(output, ".dockerignore");
-        if (File.Exists(dockerignoreSrc))
-        {
-            File.Copy(dockerignoreSrc, System.IO.Path.Combine(stagingDir, ".dockerignore"), overwrite: true);
-        }
+        using var staging = new BuildStaging();
+        await staging.PrepareAsync(descriptor.SourcePath, output);
 
         var buildCtx = new BuildContext
         {
-            ContextDirectory = stagingDir,
-            DockerfilePath = System.IO.Path.Combine(stagingDir, "Dockerfile"),
+            ContextDirectory = staging.ContextDirectory,
+            DockerfilePath = System.IO.Path.Combine(staging.ContextDirectory, "Dockerfile"),
             ImageName = plan.ImageName,
             ImageTag = plan.ImageTag
         };
@@ -146,52 +132,13 @@ internal sealed class BuildCommand : AsyncCommand<BuildCommand.Settings>
 
         AnsiConsole.WriteLine();
         var image = await engine.GetImageAsync(plan.FullImageReference);
-        if (image is not null)
+        if (image is null)
         {
-            AnsiConsole.MarkupLine($"[green]done[/]    {Markup.Escape(plan.FullImageReference)} ([grey]{image.SizeBytes / 1024 / 1024} MB[/])");
+            AnsiConsole.MarkupLine($"[red]The engine could not find the local image {Markup.Escape(plan.FullImageReference)} after the build.[/]");
+            return 4;
         }
+        AnsiConsole.MarkupLine($"[green]done[/]    {Markup.Escape(plan.FullImageReference)} ([grey]{image.SizeBytes / 1024 / 1024} MB[/])");
 
         return 0;
-    }
-
-    private static async Task CopyDirectoryAsync(string source, string destination, string? excludeRoot = null)
-    {
-        await Task.Run(() =>
-        {
-            var excludeFull = excludeRoot is null ? null : System.IO.Path.GetFullPath(excludeRoot);
-            var sourceFull = System.IO.Path.GetFullPath(source);
-
-            foreach (var dir in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
-            {
-                if (IsUnderneath(System.IO.Path.GetFullPath(dir), excludeFull))
-                {
-                    continue;
-                }
-                var target = dir.Replace(source, destination, StringComparison.Ordinal);
-                Directory.CreateDirectory(target);
-            }
-            foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-            {
-                if (IsUnderneath(System.IO.Path.GetFullPath(file), excludeFull))
-                {
-                    continue;
-                }
-                var target = file.Replace(source, destination, StringComparison.Ordinal);
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
-                File.Copy(file, target, overwrite: true);
-            }
-        });
-    }
-
-    private static bool IsUnderneath(string candidate, string? root)
-    {
-        if (root is null)
-        {
-            return false;
-        }
-        var normalized = root.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
-        return candidate.StartsWith(normalized + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || candidate.StartsWith(normalized + System.IO.Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(candidate, normalized, StringComparison.OrdinalIgnoreCase);
     }
 }

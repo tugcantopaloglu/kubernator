@@ -24,12 +24,12 @@ public sealed class KustomizeService : IKustomizeService
         if (plan.ExposedPorts.Count > 0)
         {
             await Write(Path.Combine(baseDir, "service.yaml"),
-                KubernetesEmitter.Service(plan, name, ns), written, ct);
+                KubernetesEmitter.Service(plan.ExposedPorts, name, ns), written, ct);
             resources.Add("service.yaml");
         }
 
         await Write(Path.Combine(baseDir, "networkpolicy.yaml"),
-            KubernetesEmitter.NetworkPolicy(plan, name, ns), written, ct);
+            KubernetesEmitter.NetworkPolicy(plan.ExposedPorts, name, ns), written, ct);
         resources.Add("networkpolicy.yaml");
 
         if (plan.Exposure is not null)

@@ -64,6 +64,7 @@ public sealed class BuildPipeline
             ? Path.Combine(path, ".kubernator")
             : Path.GetFullPath(request.OutputDirectory);
 
+        output = BuildStaging.ResolveOutput(descriptor.SourcePath, output);
         progress?.Report($"generating into {output}");
         var genResult = await generation.GenerateAsync(plan, new GenerationOptions
         {
@@ -90,27 +91,13 @@ public sealed class BuildPipeline
         }
         progress?.Report($"engine {info.Name} {info.Version} ({info.OperatingSystem}/{info.Architecture})");
 
-        var stagingDir = Path.Combine(output, "build-context");
-        if (Directory.Exists(stagingDir))
-        {
-            Directory.Delete(stagingDir, recursive: true);
-        }
-        Directory.CreateDirectory(stagingDir);
-
-        await CopyDirectoryAsync(path, stagingDir, output, ct);
-
-        var dockerfileSrc = Path.Combine(output, "Dockerfile");
-        File.Copy(dockerfileSrc, Path.Combine(stagingDir, "Dockerfile"), overwrite: true);
-        var ignoreSrc = Path.Combine(output, ".dockerignore");
-        if (File.Exists(ignoreSrc))
-        {
-            File.Copy(ignoreSrc, Path.Combine(stagingDir, ".dockerignore"), overwrite: true);
-        }
+        using var staging = new BuildStaging();
+        await staging.PrepareAsync(descriptor.SourcePath, output, ct);
 
         var buildCtx = new BuildContext
         {
-            ContextDirectory = stagingDir,
-            DockerfilePath = Path.Combine(stagingDir, "Dockerfile"),
+            ContextDirectory = staging.ContextDirectory,
+            DockerfilePath = Path.Combine(staging.ContextDirectory, "Dockerfile"),
             ImageName = plan.ImageName,
             ImageTag = plan.ImageTag,
             Platforms = request.Platforms is { Count: > 0 } ? request.Platforms.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray() : Array.Empty<string>()
@@ -122,58 +109,17 @@ public sealed class BuildPipeline
             progress?.Report(line);
         }
 
-        var image = await engine.GetImageAsync(plan.FullImageReference, ct);
+        var image = await engine.GetImageAsync(plan.FullImageReference, ct)
+            ?? throw new InvalidOperationException($"The build finished but the engine could not find the local image {plan.FullImageReference}.");
 
         return new BuildPipelineResult
         {
             OutputDirectory = output,
             GeneratedFileCount = genResult.WrittenFiles.Count,
             ImageReference = plan.FullImageReference,
-            ImageSizeBytes = image?.SizeBytes,
+            ImageSizeBytes = image.SizeBytes,
             EngineName = info.Name,
             EngineVersion = info.Version
         };
-    }
-
-    private static async Task CopyDirectoryAsync(string source, string destination, string? excludeRoot, CancellationToken ct)
-    {
-        await Task.Run(() =>
-        {
-            var excludeFull = excludeRoot is null ? null : Path.GetFullPath(excludeRoot);
-
-            foreach (var dir in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
-            {
-                ct.ThrowIfCancellationRequested();
-                if (IsUnderneath(Path.GetFullPath(dir), excludeFull))
-                {
-                    continue;
-                }
-                var target = dir.Replace(source, destination, StringComparison.Ordinal);
-                Directory.CreateDirectory(target);
-            }
-            foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-            {
-                ct.ThrowIfCancellationRequested();
-                if (IsUnderneath(Path.GetFullPath(file), excludeFull))
-                {
-                    continue;
-                }
-                var target = file.Replace(source, destination, StringComparison.Ordinal);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Copy(file, target, overwrite: true);
-            }
-        }, ct);
-    }
-
-    private static bool IsUnderneath(string candidate, string? root)
-    {
-        if (root is null)
-        {
-            return false;
-        }
-        var normalized = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        return candidate.StartsWith(normalized + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || candidate.StartsWith(normalized + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(candidate, normalized, StringComparison.OrdinalIgnoreCase);
     }
 }

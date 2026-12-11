@@ -1,42 +1,48 @@
-(function () {
-    var STORAGE_KEY = "kubernator.theme";
-    var html = document.documentElement;
+(() => {
+    const root = document.documentElement;
+    const storageKey = "kubernator.theme";
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
 
-    function currentTheme() {
-        var stored = localStorage.getItem(STORAGE_KEY);
-        if (stored) return stored;
-        return matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    function applyTheme() {
+        let theme;
+        try { theme = localStorage.getItem(storageKey); } catch {}
+        root.dataset.theme = theme === "light" || theme === "dark" ? theme : scheme.matches ? "dark" : "light";
     }
 
-    function applyTheme(t) {
-        if (t === "light" || t === "dark") html.setAttribute("data-theme", t);
-        else html.removeAttribute("data-theme");
-        var btn = document.querySelector("[data-theme-toggle]");
-        if (btn) {
-            var current = currentTheme();
-            var label = btn.querySelector("[data-theme-label]");
-            if (label) label.textContent = current === "dark" ? "dark" : "light";
-            var sun = btn.querySelector("[data-theme-icon-sun]");
-            var moon = btn.querySelector("[data-theme-icon-moon]");
-            if (sun) sun.style.display = current === "light" ? "" : "none";
-            if (moon) moon.style.display = current === "dark" ? "" : "none";
+    function setMenu(button, open) {
+        button.setAttribute("aria-expanded", String(open));
+        button.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
+    }
+
+    applyTheme();
+    window.Blazor?.addEventListener("enhancedload", applyTheme);
+    scheme.addEventListener("change", applyTheme);
+    document.addEventListener("click", event => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        if (target.closest("[data-theme-toggle]")) {
+            const next = root.dataset.theme === "dark" ? "light" : "dark";
+            root.dataset.theme = next;
+            try { localStorage.setItem(storageKey, next); } catch {}
         }
-    }
-
-    var initial = localStorage.getItem(STORAGE_KEY);
-    if (initial) applyTheme(initial);
-    else applyTheme(currentTheme());
-
-    document.addEventListener("click", function (e) {
-        var t = e.target.closest("[data-theme-toggle]");
-        if (!t) return;
-        var next = currentTheme() === "dark" ? "light" : "dark";
-        localStorage.setItem(STORAGE_KEY, next);
-        applyTheme(next);
+        const menu = document.querySelector("[data-nav-toggle]");
+        if (menu && target.closest("[data-nav-toggle]")) {
+            setMenu(menu, menu.getAttribute("aria-expanded") !== "true");
+            if (menu.getAttribute("aria-expanded") === "true") document.querySelector(".nav-scroll a")?.focus();
+        } else if (menu && (target.closest(".nav-item") || !target.closest(".sidebar"))) {
+            setMenu(menu, false);
+        }
+        const account = document.querySelector(".account-menu[open]");
+        if (account && !account.contains(target)) account.open = false;
     });
-
-    document.addEventListener("DOMContentLoaded", function () { applyTheme(currentTheme()); });
-    if (window.Blazor) {
-        window.addEventListener("load", function () { applyTheme(currentTheme()); });
-    }
+    document.addEventListener("keydown", event => {
+        if (event.key !== "Escape") return;
+        const account = document.querySelector(".account-menu[open]");
+        if (account) {
+            account.open = false;
+            account.querySelector("summary").focus();
+        }
+        const menu = document.querySelector('[data-nav-toggle][aria-expanded="true"]');
+        if (menu) { setMenu(menu, false); menu.focus(); }
+    });
 })();

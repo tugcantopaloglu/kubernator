@@ -80,14 +80,22 @@ internal static class HelmTemplates
                     {{- toYaml .Values.resources | nindent 12 }}
                   {{- if .Values.healthProbe.enabled }}
                   livenessProbe:
+                    {{- if .Values.healthProbe.path }}
                     httpGet:
-                      path: {{ .Values.healthProbe.path }}
+                      path: {{ .Values.healthProbe.path | quote }}
+                    {{- else }}
+                    tcpSocket:
+                    {{- end }}
                       port: {{ .Values.service.port }}
                     initialDelaySeconds: 15
                     periodSeconds: 20
                   readinessProbe:
+                    {{- if .Values.healthProbe.path }}
                     httpGet:
-                      path: {{ .Values.healthProbe.path }}
+                      path: {{ .Values.healthProbe.path | quote }}
+                    {{- else }}
+                    tcpSocket:
+                    {{- end }}
                       port: {{ .Values.service.port }}
                     initialDelaySeconds: 5
                     periodSeconds: 10

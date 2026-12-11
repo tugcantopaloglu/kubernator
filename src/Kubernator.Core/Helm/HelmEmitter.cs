@@ -97,7 +97,7 @@ internal static class HelmEmitter
         w.Line("healthProbe:");
         w.Indent();
         w.Line($"enabled: {(plan.Health is not null ? "true" : "false")}");
-        w.Line($"path: {YamlValue.String(plan.Health?.HttpPath ?? "/health")}");
+        w.Line($"path: {YamlValue.String(plan.Health?.HttpPath ?? string.Empty)}");
         w.Outdent();
         w.Blank();
         w.Line("env: {}");

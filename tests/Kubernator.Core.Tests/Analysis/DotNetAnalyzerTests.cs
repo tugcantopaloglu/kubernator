@@ -24,6 +24,7 @@ public sealed class DotNetAnalyzerTests
         descriptor.Runtime.Tfm.Should().Be("net10.0");
         descriptor.Runtime.Version.Should().Be("10.0.0");
         descriptor.Runtime.RuntimeIdentifier.Should().Be("linux-x64");
+        descriptor.Runtime.PublishMode.Should().Be(PublishMode.FrameworkDependent);
         descriptor.Runtime.TargetOs.Should().Be(TargetOs.Linux);
         descriptor.Runtime.TargetArch.Should().Be(TargetArchitecture.X64);
         descriptor.Runtime.FrameworkReferences.Should().Contain("Microsoft.AspNetCore.App");

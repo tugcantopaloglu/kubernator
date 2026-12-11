@@ -32,11 +32,11 @@ public sealed class GenerationService : IGenerationService
         if (plan.ExposedPorts.Count > 0)
         {
             await WriteAsync(options, Path.Combine(manifestsDir, "service.yaml"),
-                KubernetesEmitter.Service(plan, name, ns), written, ct);
+                KubernetesEmitter.Service(plan.ExposedPorts, name, ns), written, ct);
         }
 
         await WriteAsync(options, Path.Combine(manifestsDir, "networkpolicy.yaml"),
-            KubernetesEmitter.NetworkPolicy(plan, name, ns), written, ct);
+            KubernetesEmitter.NetworkPolicy(plan.ExposedPorts, name, ns), written, ct);
 
         if (plan.Exposure is not null)
         {
@@ -133,7 +133,7 @@ public sealed class GenerationService : IGenerationService
         written.Add(path);
     }
 
-    private static string SanitizeKubernetesName(string raw)
+    internal static string SanitizeKubernetesName(string raw)
     {
         var lowered = raw.ToLowerInvariant();
         var chars = lowered.Select(c => char.IsLetterOrDigit(c) || c == '-' ? c : '-').ToArray();

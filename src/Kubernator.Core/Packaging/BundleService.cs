@@ -423,13 +423,13 @@ public sealed class BundleService : IBundleService
 
         if (plan.ExposedPorts.Count > 0)
         {
-            var service = KubernetesEmitter.Service(plan, name, ns);
+            var service = KubernetesEmitter.Service(plan.ExposedPorts, name, ns);
             var servicePath = Path.Combine(manifestsDir, "service.yaml");
             File.WriteAllText(servicePath, service);
             written.Add(servicePath);
         }
 
-        var policy = KubernetesEmitter.NetworkPolicy(plan, name, ns);
+        var policy = KubernetesEmitter.NetworkPolicy(plan.ExposedPorts, name, ns);
         var policyPath = Path.Combine(manifestsDir, "networkpolicy.yaml");
         File.WriteAllText(policyPath, policy);
         written.Add(policyPath);

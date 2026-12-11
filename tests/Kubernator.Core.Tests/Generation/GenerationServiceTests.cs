@@ -62,6 +62,8 @@ public sealed class GenerationServiceTests
         deployment.Should().Contain("- ALL");
         deployment.Should().Contain("seccompProfile:");
         deployment.Should().Contain("automountServiceAccountToken: false");
+        deployment.Should().Contain("tcpSocket:");
+        deployment.Should().NotContain("httpGet:");
         deployment.Should().NotContain("# ");
     }
 

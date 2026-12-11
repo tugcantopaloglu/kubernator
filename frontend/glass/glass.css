@@ -1,0 +1,60 @@
+@import "tailwindcss/theme.css" theme(inline);
+@source "./components/liquid-glass/glass-button.tsx";
+@source "./components/liquid-glass/glass-layer.tsx";
+
+:is(kubernator-glass-link, kubernator-glass-submit) {
+    @tailwind utilities source(none);
+}
+
+.glass-control {
+    display: inline-flex;
+    vertical-align: middle;
+}
+
+.glass-control:has(> :is(kubernator-glass-link, kubernator-glass-submit) > [data-glass-host]) > .glass-control-native:not(:focus),
+.glass-control:has(> .glass-control-native:focus) > :is(kubernator-glass-link, kubernator-glass-submit),
+:is(kubernator-glass-link, kubernator-glass-submit):empty {
+    display: none;
+}
+
+.glass-control .kubernator-glass-action,
+.glass-control .glass-control-native {
+    background-color: var(--glass-link-color, var(--glass-action-color, #315d51));
+    color: white;
+    text-decoration: none;
+}
+
+.glass-control-native {
+    display: inline-flex;
+    align-items: center;
+    padding-inline: 1.25rem;
+    height: 2.5rem;
+    border-radius: 999px;
+    font-size: .875rem;
+    font-weight: 600;
+    white-space: nowrap;
+    border: 0;
+    cursor: pointer;
+}
+
+.glass-control-native:disabled {
+    cursor: not-allowed;
+    opacity: .4;
+}
+
+.glass-control[data-size="sm"] > .glass-control-native {
+    height: 2rem;
+    padding-inline: 1rem;
+    font-size: 13px;
+}
+
+.glass-control[data-size="lg"] > .glass-control-native {
+    height: 3rem;
+    padding-inline: 1.5rem;
+    font-size: 15px;
+}
+
+.glass-control :is(a, button):focus-visible {
+    outline: 2px solid var(--accent, #3291ff);
+    outline-offset: 3px;
+}

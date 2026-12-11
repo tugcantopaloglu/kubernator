@@ -26,6 +26,19 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/glass/package-lock.json
+
+      - name: verify bundled glass assets
+        working-directory: frontend/glass
+        run: |
+          npm ci
+          npm run build
+          git diff --exit-code -- ../../src/Kubernator.Web/wwwroot/glass
+
       - name: restore
         run: dotnet restore
 

@@ -69,6 +69,11 @@ app.Configure(config =>
         .WithExample("bundle", "./publish", "-o", "./out/myapp.kubpack")
         .WithExample("bundle", "./publish", "--namespace", "prod", "--replicas", "3");
 
+    config.AddCommand<ExistingImageCommand>("existing-image")
+        .WithDescription("Inspect a local Linux image or generate Kubernetes manifests for it.")
+        .WithExample("existing-image", "orders:1.0")
+        .WithExample("existing-image", "orders:1.0", "-o", "./out/orders", "--port", "8080");
+
     config.AddCommand<PullCommand>("pull")
         .WithDescription("Pull container images from a registry and save them as transferable .tar files for offline use.")
         .WithExample("pull", "nginx:1.27", "-o", "./images")
@@ -189,7 +194,7 @@ try
 {
     return await app.RunAsync(args.Length == 0 ? ["wizard"] : args);
 }
-catch (CommandParseException ex)
+catch (Exception ex) when (ex is CommandParseException or InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
 {
     AnsiConsole.MarkupLine($"[red]error:[/] {Markup.Escape(ex.Message)}");
     return 1;

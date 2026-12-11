@@ -37,6 +37,7 @@ Log.Logger = new LoggerConfiguration()
 try
 {
     var builder = WebApplication.CreateBuilder(args);
+    builder.WebHost.UseStaticWebAssets();
 
     builder.Host.UseSerilog((ctx, services, cfg) => cfg
         .ReadFrom.Configuration(ctx.Configuration)
@@ -393,6 +394,7 @@ try
     app.UseRateLimiter();
 
     app.MapControllers();
+    app.MapStaticAssets().AllowAnonymous();
 
     app.MapGet("/download/{token}", [Authorize(Policy = ApiKeyScopes.DownloadPolicy)] (string token, ArtifactRegistry registry) =>
     {

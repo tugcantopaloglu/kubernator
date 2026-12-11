@@ -123,7 +123,7 @@ public sealed class StrategySelector : IStrategySelector
     {
         if (app.EntryPoint is null)
         {
-            return ("dotnet", []);
+            throw new InvalidOperationException("No runnable .NET entry point was found. Run dotnet publish on the application project and select its publish directory.");
         }
 
         if (app.Runtime.PublishMode is PublishMode.SelfContained or PublishMode.NativeAot &&
@@ -147,6 +147,10 @@ public sealed class StrategySelector : IStrategySelector
         }
 
         var port = app.Network.Ports[0];
+        if (app.Kind == AppKind.DotNet)
+        {
+            return new HealthProbe { Kind = HealthProbeKind.TcpSocket, Port = port };
+        }
         return new HealthProbe
         {
             Kind = HealthProbeKind.HttpGet,
